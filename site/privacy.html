@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>سياسة الخصوصية — رفّ</title>
+  <meta name="description" content="سياسة الخصوصية لتطبيق رفّ (Raff): يعمل دون إنترنت بالكامل، بلا إعلانات ولا جمع للبيانات." />
+  <link rel="icon" type="image/png" href="favicon.png" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="container">
+    <header class="header">
+      <a class="brand" href="index.html" aria-label="العودة إلى الرئيسية">
+        <img class="brand-light" src="assets/raff_logo_transparent.png" alt="شعار رفّ" />
+        <img class="brand-dark" src="assets/raff_logo_transparent_dark.png" alt="شعار رفّ" />
+      </a>
+      <nav class="nav">
+        <a href="index.html">الرئيسية</a>
+        <a href="https://github.com/mostafaYasserDev/Raff" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <button class="theme-btn" id="themeToggle" type="button" aria-label="تبديل المظهر">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>
+          </svg>
+        </button>
+      </nav>
+    </header>
+
+    <main>
+      <article class="prose-card">
+        <h1 class="swash">سياسة الخصوصية</h1>
+        <p class="prose-meta">آخر تحديث: 28 ديسمبر 2026 • تطبيق رفّ (Raff)</p>
+
+        <p>صُمّم تطبيق <strong>رفّ</strong> على مبدأ بسيط وواضح: <strong>كتبك وملاحظاتك تخصّك وحدك.</strong> التطبيق يعمل محليًا بالكامل دون الحاجة إلى إنترنت أو حساب مستخدم.</p>
+
+        <h2>1. جمع البيانات</h2>
+        <p>لا يجمع تطبيق رفّ أي بيانات شخصية، ولا يرسل أي ملفات أو عناوين كتب أو تظليلات أو علامات مرجعية أو إحصاءات استخدام إلى أي خادم خارجي.</p>
+
+        <h2>2. الإعلانات والتتبّع</h2>
+        <p>رفّ خالٍ تمامًا من الإعلانات، ومن حزم التحليلات، ومن أي أدوات لتتبّع المستخدم.</p>
+
+        <h2>3. التخزين المحلي على جهازك</h2>
+        <p>تُحفظ جميع بيانات التطبيق (قائمة الكتب، الرفوف، العلامات المرجعية، التظليلات، والإعدادات) داخل مساحة التخزين المحلية على جهازك فقط. عند حذف التطبيق تُحذف بياناته تلقائيًا من الجهاز.</p>
+
+        <h2>4. الأذونات الاختيارية</h2>
+        <ul>
+          <li><strong>الوصول إلى الملفات / المجلدات:</strong> يُستخدم فقط لاستيراد أو قراءة ملفات PDF التي تختارها أنت (أو فحص المجلد الذي تحدّده بنفسك).</li>
+          <li><strong>سياسة الإشعارات (عدم الإزعاج - Android):</strong> إذن اختياري يُستخدم فقط لإسكات إشعارات الهاتف أثناء تفعيل «وضع التركيز» داخل القارئ، ويُلغى فور الخروج من الكتاب.</li>
+          <li><strong>إبقاء الشاشة مضاءة:</strong> يمنع انطفاء الشاشة أثناء القراءة فقط، ويمكن إيقافه من الإعدادات.</li>
+        </ul>
+
+        <h2>5. التحديثات والتواصل</h2>
+        <p>قد نحدّث هذه الصفحة عند إضافة ميزات جديدة مستقبلًا دون المساس بمبدأ الخصوصية الكاملة. للاستفسار أو الإبلاغ عن أي مشكلة، يمكنك التواصل عبر صفحة المشروع على <a href="https://github.com/mostafaYasserDev/Raff/issues" target="_blank" rel="noopener noreferrer" style="color: var(--primary); font-weight: 700;">GitHub Issues</a>.</p>
+      </article>
+    </main>
+
+    <footer class="footer">
+      <span>© 2026 رفّ — Raff</span>
+      <div class="footer-links">
+        <a href="index.html">الرئيسية</a>
+        <a href="https://github.com/mostafaYasserDev/Raff" target="_blank" rel="noopener noreferrer">GitHub</a>
+      </div>
+    </footer>
+  </div>
+
+  <script>
+    (function () {
+      const root = document.documentElement;
+      const saved = localStorage.getItem("raff-theme");
+      if (saved === "dark" || (!saved && window.matchMedia("(prefers-color-scheme: dark)").matches)) {
+        root.setAttribute("data-theme", "dark");
+      }
+      document.getElementById("themeToggle").addEventListener("click", function () {
+        const next = root.getAttribute("data-theme") === "dark" ? "light" : "dark";
+        root.setAttribute("data-theme", next);
+        localStorage.setItem("raff-theme", next);
+      });
+    })();
+  </script>
+</body>
+</html>
