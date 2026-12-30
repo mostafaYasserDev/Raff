@@ -11,6 +11,8 @@ import 'package:raff/core/widgets/motion_widgets.dart';
 import 'package:raff/core/widgets/raff_ui.dart';
 import 'package:raff/data/repositories/library_repository.dart';
 import 'package:raff/features/library/presentation/widgets/book_grid_card.dart';
+import 'package:raff/features/quotes/presentation/quote_card_studio_screen.dart';
+import 'package:raff/features/quotes/services/quote_clip_service.dart';
 import 'package:raff/features/reader/presentation/reader_screen.dart';
 
 class SavedScreen extends ConsumerWidget {
@@ -172,6 +174,31 @@ class _HighlightsTab extends ConsumerWidget {
                             ],
                           ),
                         ),
+                      ),
+                      IconButton(
+                        tooltip: s.isArabic ? 'بطاقة اقتباس' : 'Quote card',
+                        iconSize: 19,
+                        color: theme.colorScheme.primary,
+                        icon: const Icon(Icons.format_quote_rounded),
+                        onPressed: () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => QuoteCardStudioScreen(
+                                quoteText: h.selectedText,
+                                bookTitle: item.book.title,
+                                author: item.book.author,
+                                pageNumber: h.pageNumber,
+                                filePath: item.book.filePath,
+                                coverPath: item.book.coverPath,
+                                normRects:
+                                    QuoteClipService.parseNormalizedRects(
+                                      h.rectsJson,
+                                    ),
+                                highlightColorHex: h.colorHex,
+                              ),
+                            ),
+                          );
+                        },
                       ),
                       IconButton(
                         tooltip: s.delete,

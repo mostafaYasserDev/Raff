@@ -11,6 +11,13 @@ import 'package:raff/data/repositories/library_repository.dart';
 import 'package:raff/features/library/controllers/library_controller.dart';
 import 'package:raff/features/library/presentation/widgets/spine_shelf_view.dart';
 import 'package:raff/features/library/services/cover_color_extractor.dart';
+import 'package:raff/features/library/services/pdf_import_service.dart';
+import 'package:raff/features/ocr/models/ocr_model_info.dart';
+import 'package:raff/features/ocr/services/waraqa_ocr_service.dart';
+import 'package:raff/features/quotes/models/quote_card_theme.dart';
+import 'package:raff/features/quotes/services/quote_clip_service.dart';
+import 'package:raff/features/reader/services/highlight_merge_helper.dart';
+import 'package:raff/features/settings/presentation/book_folders_page.dart';
 import 'package:raff/features/reader/services/highlight_geometry.dart';
 import 'package:raff/features/reader/services/pdf_line_detector.dart';
 import 'package:raff/features/reader/services/smart_highlight_snapper.dart';
@@ -723,5 +730,226 @@ void main() {
       hysteresisPx: 16.0,
     );
     expect(locked, 1);
+  });
+
+  test('isExcludedScanDir skips system/media folders and groupBooksByFolder sorts by count', () {
+    expect(
+      PdfImportService.isExcludedScanDir('/storage/emulated/0/Android/data'),
+      isTrue,
+    );
+    expect(
+      PdfImportService.isExcludedScanDir('/storage/emulated/0/DCIM'),
+      isTrue,
+    );
+    expect(
+      PdfImportService.isExcludedScanDir('/storage/emulated/0/.hidden'),
+      isTrue,
+    );
+    expect(
+      PdfImportService.isExcludedScanDir('/storage/emulated/0/Download'),
+      isFalse,
+    );
+    expect(
+      PdfImportService.isExcludedScanDir('/storage/emulated/0/Books/History'),
+      isFalse,
+    );
+
+    final now = DateTime(2026, 1, 1);
+    Book mk(int id, String path) => Book(
+      id: id,
+      title: 'B$id',
+      format: 'pdf',
+      filePath: path,
+      isCopiedLocally: false,
+      fileSizeBytes: 1024,
+      contentHash: 'gf-$id',
+      pageCount: 100,
+      lastPage: 1,
+      maxReachedPage: 1,
+      lastZoom: 1.0,
+      marginCropPercent: 0.0,
+      readingDirection: 'rtl',
+      scrollMode: 'vertical',
+      isFavorite: false,
+      addedAt: now,
+    );
+
+    final grouped = groupBooksByFolder([
+      mk(1, '/books/a/1.pdf'),
+      mk(2, '/books/b/2.pdf'),
+      mk(3, '/books/b/3.pdf'),
+    ]);
+    expect(grouped.keys.first, '/books/b');
+    expect(grouped['/books/b']!.length, 2);
+    expect(grouped['/books/a']!.length, 1);
+  });
+
+  test('isExcludedScanDir skips system/media folders and groupBooksByFolder sorts by count', () {
+    expect(
+      PdfImportService.isExcludedScanDir('/storage/emulated/0/Android/data'),
+      isTrue,
+    );
+    expect(
+      PdfImportService.isExcludedScanDir('/storage/emulated/0/DCIM'),
+      isTrue,
+    );
+    expect(
+      PdfImportService.isExcludedScanDir('/storage/emulated/0/.hidden'),
+      isTrue,
+    );
+    expect(
+      PdfImportService.isExcludedScanDir('/storage/emulated/0/Download'),
+      isFalse,
+    );
+    expect(
+      PdfImportService.isExcludedScanDir('/storage/emulated/0/Books/History'),
+      isFalse,
+    );
+
+    final now = DateTime(2026, 1, 1);
+    Book mk(int id, String path) => Book(
+      id: id,
+      title: 'B$id',
+      format: 'pdf',
+      filePath: path,
+      isCopiedLocally: false,
+      fileSizeBytes: 1024,
+      contentHash: 'gf-$id',
+      pageCount: 100,
+      lastPage: 1,
+      maxReachedPage: 1,
+      lastZoom: 1.0,
+      marginCropPercent: 0.0,
+      readingDirection: 'rtl',
+      scrollMode: 'vertical',
+      isFavorite: false,
+      addedAt: now,
+    );
+
+    final grouped = groupBooksByFolder([
+      mk(1, '/books/a/1.pdf'),
+      mk(2, '/books/b/2.pdf'),
+      mk(3, '/books/b/3.pdf'),
+    ]);
+    expect(grouped.keys.first, '/books/b');
+    expect(grouped['/books/b']!.length, 2);
+    expect(grouped['/books/a']!.length, 1);
+  });
+
+  test('QuoteClipService computes padded union rect, parses rectsJson, and themes resolve cleanly', () {
+    final parsed = QuoteClipService.parseNormalizedRects(
+      '[{"l":0.10,"t":0.20,"r":0.80,"b":0.26},{"left":0.12,"top":0.27,"right":0.75,"bottom":0.33}]',
+    );
+    expect(parsed.length, 2);
+    final union = QuoteClipService.computeUnionClipRect(parsed);
+    expect(union, isNotNull);
+    expect(union!.left, closeTo(0.082, 0.001));
+    expect(union.top, closeTo(0.196, 0.001));
+    expect(union.right, closeTo(0.818, 0.001));
+    expect(union.bottom, closeTo(0.334, 0.001));
+
+    for (final id in QuoteCardThemeId.values) {
+      final spec = QuoteCardThemeSpec.resolve(
+        id,
+        coverHue: const Color(0xFF8C4A32),
+      );
+      expect(spec.textColor.toARGB32(), isNot(equals(spec.bgTop.toARGB32())));
+    }
+  });
+
+  test('QuoteClipService computes padded union rect, parses rectsJson, and themes resolve cleanly', () {
+    final parsed = QuoteClipService.parseNormalizedRects(
+      '[{"l":0.10,"t":0.20,"r":0.80,"b":0.26},{"left":0.12,"top":0.27,"right":0.75,"bottom":0.33}]',
+    );
+    expect(parsed.length, 2);
+    final union = QuoteClipService.computeUnionClipRect(parsed);
+    expect(union, isNotNull);
+    expect(union!.left, closeTo(0.082, 0.001));
+    expect(union.top, closeTo(0.196, 0.001));
+    expect(union.right, closeTo(0.818, 0.001));
+    expect(union.bottom, closeTo(0.334, 0.001));
+
+    final mapped = QuoteClipService.mapRectsToClipSpace(parsed, union);
+    expect(mapped.length, 2);
+    expect(mapped.first.left, greaterThan(0.0));
+    expect(mapped.first.right, lessThan(1.0));
+
+    for (final id in QuoteCardThemeId.values) {
+      final spec = QuoteCardThemeSpec.resolve(
+        id,
+        coverHue: const Color(0xFF8C4A32),
+      );
+      expect(spec.textColor.toARGB32(), isNot(equals(spec.bgTop.toARGB32())));
+    }
+  });
+
+  test('HighlightMergeHelper merges consecutive multi-stroke highlights and keeps distant/different colors separate', () {
+    final now = DateTime(2026, 1, 1, 12, 0, 0);
+    final prev = Highlight(
+      id: 1,
+      bookId: 10,
+      pageNumber: 5,
+      selectedText: 'الجملة الأولى',
+      colorHex: '#F2D06B',
+      highlightType: 'text',
+      rectsJson: '[{"l":0.10,"t":0.20,"r":0.85,"b":0.23}]',
+      isOrganic: false,
+      createdAt: now,
+    );
+
+    // Adjacent line, same color, same page -> MERGE
+    expect(
+      HighlightMergeHelper.shouldMerge(
+        previous: prev,
+        pageNumber: 5,
+        colorHex: '#F2D06B',
+        highlightType: 'text',
+        newNormRects: const [Rect.fromLTRB(0.15, 0.24, 0.85, 0.27)],
+        now: now.add(const Duration(seconds: 2)),
+      ),
+      isTrue,
+    );
+
+    // Different color -> DO NOT MERGE
+    expect(
+      HighlightMergeHelper.shouldMerge(
+        previous: prev,
+        pageNumber: 5,
+        colorHex: '#9AD4A6',
+        highlightType: 'text',
+        newNormRects: const [Rect.fromLTRB(0.15, 0.24, 0.85, 0.27)],
+        now: now.add(const Duration(seconds: 2)),
+      ),
+      isFalse,
+    );
+
+    final merged = HighlightMergeHelper.merge(
+      previous: prev,
+      newNormRects: const [Rect.fromLTRB(0.15, 0.24, 0.85, 0.27)],
+      newText: 'والجملة الثانية',
+    );
+    expect(merged.selectedText, 'الجملة الأولى والجملة الثانية');
+    expect(QuoteClipService.parseNormalizedRects(merged.rectsJson).length, 2);
+  });
+
+  test('WaraqaOcrService logicalFromVisual preserves digit order and OcrModelInfo parses manifest', () {
+    expect(
+      WaraqaOcrService.logicalFromVisual('142 مقر ةحفصلا'),
+      'الصفحة رقم 142',
+    );
+    expect(WaraqaOcrService.logicalFromVisual('ّفر'), 'رفّ');
+
+    final info = OcrModelInfo.fromJson({
+      'id': 'waraqa-v1-int8',
+      'version': '1.0.0',
+      'labelAr': 'متوازن وخفيف (INT8)',
+      'labelEn': 'Balanced & Light (INT8)',
+      'sizeBytes': 14430201,
+      'url': 'https://raffapp.pages.dev/models/waraqa-v1-int8.onnx',
+      'sha256': '37ACB628',
+    });
+    expect(info.id, 'waraqa-v1-int8');
+    expect(info.sizeBytes, 14430201);
+    expect(info.sha256, '37acb628');
   });
 }

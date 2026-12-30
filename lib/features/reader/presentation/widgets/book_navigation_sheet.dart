@@ -11,6 +11,8 @@ import 'package:raff/core/widgets/motion_widgets.dart';
 import 'package:raff/core/widgets/raff_ui.dart';
 import 'package:raff/data/database/app_database.dart';
 import 'package:raff/data/repositories/library_repository.dart';
+import 'package:raff/features/quotes/presentation/quote_card_studio_screen.dart';
+import 'package:raff/features/quotes/services/quote_clip_service.dart';
 
 /// Unified 3-tab floating popover inside the Reader.
 /// Watches live Drift streams for highlights & bookmarks so deletes reflect
@@ -214,6 +216,31 @@ class _BookNavigationSheetState extends ConsumerState<BookNavigationSheet>
                     Navigator.pop(context);
                     widget.onJumpToPage(p);
                   },
+                  onShareQuote: (h) async {
+                    final book = await ref
+                        .read(libraryRepositoryProvider)
+                        .watchBook(widget.bookId)
+                        .first;
+                    if (!context.mounted || book == null) return;
+                    final nav = Navigator.of(context);
+                    nav.pop();
+                    nav.push(
+                      MaterialPageRoute(
+                        builder: (_) => QuoteCardStudioScreen(
+                          quoteText: h.selectedText,
+                          bookTitle: book.title,
+                          author: book.author,
+                          pageNumber: h.pageNumber,
+                          filePath: book.filePath,
+                          coverPath: book.coverPath,
+                          normRects: QuoteClipService.parseNormalizedRects(
+                            h.rectsJson,
+                          ),
+                          highlightColorHex: h.colorHex,
+                        ),
+                      ),
+                    );
+                  },
                   onDelete: (h) async {
                     final repo = ref.read(libraryRepositoryProvider);
                     await repo.deleteHighlight(h.id);
@@ -303,12 +330,14 @@ class _HighlightsList extends StatelessWidget {
     required this.highlights,
     required this.totalPages,
     required this.onJump,
+    required this.onShareQuote,
     required this.onDelete,
   });
 
   final List<Highlight> highlights;
   final int totalPages;
   final ValueChanged<int> onJump;
+  final ValueChanged<Highlight> onShareQuote;
   final ValueChanged<Highlight> onDelete;
 
   @override
@@ -375,6 +404,14 @@ class _HighlightsList extends StatelessWidget {
                       ),
                     ),
                   ),
+                ),
+                IconButton(
+                  tooltip: s.isArabic ? 'بطاقة اقتباس' : 'Quote card',
+                  visualDensity: VisualDensity.compact,
+                  iconSize: 17,
+                  color: theme.colorScheme.primary,
+                  icon: const Icon(Icons.format_quote_rounded),
+                  onPressed: () => onShareQuote(h),
                 ),
                 IconButton(
                   tooltip: s.delete,

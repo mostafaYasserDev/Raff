@@ -15,6 +15,8 @@ import 'package:raff/core/widgets/raff_ui.dart';
 import 'package:raff/data/repositories/settings_repository.dart';
 import 'package:raff/features/library/services/cover_generator_service.dart';
 import 'package:raff/features/library/services/pdf_import_service.dart';
+import 'package:raff/features/settings/presentation/book_folders_page.dart';
+import 'package:raff/features/settings/presentation/ocr_settings_page.dart';
 import 'package:raff/features/settings/services/raff_backup_service.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -342,6 +344,7 @@ class ReadingSettingsPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final s = AppStrings.of(context);
+    final theme = Theme.of(context);
     final settings = ref.watch(settingsProvider);
     final notifier = ref.read(settingsProvider.notifier);
 
@@ -497,6 +500,36 @@ class ReadingSettingsPage extends ConsumerWidget {
               value: settings.organicHighlightsEnabled,
               onChanged: notifier.setOrganicHighlightsEnabled,
             ),
+            const Divider(height: 1, indent: 58),
+            ListTile(
+              leading: const SquircleIconBadge(
+                icon: Icons.document_scanner_outlined,
+                color: Color(0xFF4A78A8),
+                size: 32,
+              ),
+              title: Text(
+                s.isArabic
+                    ? 'قراءة النصوص أوفلاين (OCR)'
+                    : 'Offline Arabic OCR',
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              subtitle: Text(
+                s.isArabic
+                    ? 'محرّك ورقة المحلي (13.8 م.ب) لاستخراج النص من الكتب المصوّرة'
+                    : 'Local Waraqa engine (13.8 MB) for scanned Arabic books',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const OcrSettingsPage()),
+                );
+              },
+            ),
           ],
         ),
       ],
@@ -645,6 +678,34 @@ class _StorageAndFiltersSettingsPageState
                 ),
               ),
             ],
+            const Divider(height: 1, indent: 58),
+            ListTile(
+              leading: const SquircleIconBadge(
+                icon: Icons.folder_zip_outlined,
+                color: Color(0xFF7B4F32),
+                size: 32,
+              ),
+              title: Text(
+                s.isArabic ? 'مجلدات الكتب' : 'Book folders',
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              subtitle: Text(
+                s.isArabic
+                    ? 'تصفّح المجلدات المكتشفة ونقل ملفات PDF بينها'
+                    : 'Browse detected folders and move PDFs between them',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const BookFoldersPage()),
+                );
+              },
+            ),
             const Divider(height: 1, indent: 58),
             SettingsChoiceTile(
               icon: Icons.save_outlined,
@@ -1139,6 +1200,19 @@ class AboutRaffPage extends StatelessWidget {
               padding: const EdgeInsets.all(14),
               child: Text(
                 s.futureFormatsNote,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                  height: 1.5,
+                ),
+              ),
+            ),
+            const Divider(height: 1, indent: 14, endIndent: 14),
+            Padding(
+              padding: const EdgeInsets.all(14),
+              child: Text(
+                s.isArabic
+                    ? 'قراءة النصوص العربية أوفلاين مدعومة بمحرّك «ورقة» (ieasybooks/waraqa) برخصة Apache-2.0.'
+                    : 'Offline Arabic OCR is powered by Waraqa (ieasybooks/waraqa) under the Apache-2.0 license.',
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                   height: 1.5,

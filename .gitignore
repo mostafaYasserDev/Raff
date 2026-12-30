@@ -53,3 +53,6 @@ app.*.map.json
 !.dev.vars.example
 .env*
 !.env.example
+
+# Local OCR model binaries deployed directly via Cloudflare Pages
+site/models/*.onnx

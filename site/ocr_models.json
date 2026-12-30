@@ -1,0 +1,33 @@
+{
+  "schema": 1,
+  "updatedAt": "2026-12-30",
+  "defaultModelId": "waraqa-v1-int8",
+  "models": [
+    {
+      "id": "waraqa-v1-int8",
+      "version": "1.0.0",
+      "labelAr": "متوازن وخفيف (INT8)",
+      "labelEn": "Balanced & Light (INT8)",
+      "descAr": "أسرع وأصغر بـ 40% مع نفس الدقّة العالية للتشكيل والكتب العربية",
+      "descEn": "40% smaller and faster with matching diacritic accuracy",
+      "fileName": "waraqa-v1-int8.onnx",
+      "sizeBytes": 14430201,
+      "url": "https://raffapp.pages.dev/models/waraqa-v1-int8.onnx",
+      "fallbackUrl": "https://huggingface.co/ieasybooks-org/waraqa/resolve/main/models/v1-int8.onnx",
+      "sha256": "37acb6288f5d557b0dbf16cbd864baa7aedd6cd10e630fbf8f4f2b5ce5b9f8a6"
+    },
+    {
+      "id": "waraqa-v1-fp16",
+      "version": "1.0.0",
+      "labelAr": "دقّة عالية (FP16)",
+      "labelEn": "High Precision (FP16)",
+      "descAr": "أوزان FP16 الكاملة — دقة مرجعية للنصوص التراثية الدقيقة",
+      "descEn": "Full FP16 weights for archival classical typography",
+      "fileName": "waraqa-v1.onnx",
+      "sizeBytes": 24262301,
+      "url": "https://raffapp.pages.dev/models/waraqa-v1.onnx",
+      "fallbackUrl": "https://huggingface.co/ieasybooks-org/waraqa/resolve/main/models/v1.onnx",
+      "sha256": "4b365feb518204c465543c94174d839234c07d3f00444d1ed9b7d963ee3b65d5"
+    }
+  ]
+}

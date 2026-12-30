@@ -12,6 +12,7 @@ import 'package:raff/core/utils/file_utils.dart';
 import 'package:raff/data/database/app_database.dart';
 import 'package:raff/data/repositories/library_repository.dart';
 import 'package:raff/data/repositories/settings_repository.dart';
+import 'package:raff/features/library/services/android_storage_permission.dart';
 import 'package:raff/features/library/services/cover_generator_service.dart';
 
 class ImportBatchResult {
@@ -94,7 +95,74 @@ class PdfImportService {
     );
   }
 
+  /// Pure helper skipping noisy system/media directories during full-device scans.
+  static bool isExcludedScanDir(String dirPath) {
+    final normalized = dirPath.replaceAll('\\', '/');
+    final segments = normalized.split('/').where((s) => s.isNotEmpty).toList();
+    if (segments.isEmpty) return false;
+    final last = segments.last;
+    if (last.startsWith('.')) return true;
+
+    const topExcluded = {
+      'dcim',
+      'pictures',
+      'movies',
+      'music',
+      'ringtones',
+      'notifications',
+      'alarms',
+      'podcasts',
+      'recordings',
+    };
+    if (topExcluded.contains(last.toLowerCase())) return true;
+
+    for (var i = 0; i < segments.length - 1; i++) {
+      if (segments[i].toLowerCase() == 'android' &&
+          (segments[i + 1].toLowerCase() == 'data' ||
+              segments[i + 1].toLowerCase() == 'obb')) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// Safely moves a book's physical PDF into [destinationFolder] and updates
+  /// its `filePath` inside SQLite so progress, bookmarks, and highlights remain
+  /// completely intact.
+  Future<String?> moveBookToFolder(Book book, String destinationFolder) async {
+    final src = File(book.filePath);
+    if (!await src.exists()) return null;
+    final destDir = Directory(destinationFolder);
+    if (!await destDir.exists()) {
+      await destDir.create(recursive: true);
+    }
+    final fileName = p.basename(book.filePath);
+    final destPath = p.join(destinationFolder, fileName);
+    if (p.equals(p.normalize(book.filePath), p.normalize(destPath))) {
+      return book.filePath;
+    }
+    if (await File(destPath).exists()) {
+      throw FileSystemException('File already exists', destPath);
+    }
+    try {
+      await src.rename(destPath);
+    } on FileSystemException {
+      // Fallback across different mount points/filesystems
+      await src.copy(destPath);
+      await src.delete();
+    }
+    await repository.updateBookFilePath(book.id, destPath);
+    return destPath;
+  }
+
   Future<String?> pickDedicatedFolder() async {
+    if (Platform.isAndroid) {
+      final hasPerm = await AndroidStoragePermission.hasAllFilesAccess();
+      if (!hasPerm) {
+        await AndroidStoragePermission.requestAllFilesAccess();
+        return null;
+      }
+    }
     final path = await FilePicker.getDirectoryPath();
     if (path == null || path.isEmpty) return null;
     await settingsRef.read(settingsProvider.notifier).setDedicatedFolder(path);
@@ -131,12 +199,17 @@ class PdfImportService {
   }) async {
     final candidates = <String>[];
     if (Platform.isAndroid) {
-      candidates.addAll(const [
-        '/storage/emulated/0/Download',
-        '/storage/emulated/0/Documents',
-        '/storage/emulated/0/Books',
-        '/storage/emulated/0/Ebooks',
-      ]);
+      final hasPerm = await AndroidStoragePermission.hasAllFilesAccess();
+      if (!hasPerm) {
+        await AndroidStoragePermission.requestAllFilesAccess();
+        return const ImportBatchResult(
+          added: 0,
+          skippedByFilter: 0,
+          cancelled: true,
+        );
+      }
+      final root = await AndroidStoragePermission.getStorageRoot();
+      candidates.add(root);
     } else if (Platform.isLinux || Platform.isMacOS) {
       final home = Platform.environment['HOME'];
       if (home != null && home.isNotEmpty) {
@@ -162,7 +235,12 @@ class PdfImportService {
       final dir = Directory(folder);
       if (!dir.existsSync()) continue;
       final list = <String>[];
-      await _collectPdfs(dir, list, maxDepth: 3, currentDepth: 0);
+      await _collectPdfs(
+        dir,
+        list,
+        maxDepth: Platform.isAndroid ? 5 : 3,
+        currentDepth: 0,
+      );
       found.addAll(list);
     }
     return importPaths(
@@ -179,6 +257,7 @@ class PdfImportService {
     required int currentDepth,
   }) async {
     if (currentDepth > maxDepth || _cancelRequested) return;
+    if (currentDepth > 0 && isExcludedScanDir(dir.path)) return;
     try {
       await for (final entity in dir.list(followLinks: false)) {
         if (_cancelRequested) return;
@@ -186,7 +265,7 @@ class PdfImportService {
         if (name.startsWith('.')) continue;
         if (entity is File && name.toLowerCase().endsWith('.pdf')) {
           output.add(entity.path);
-        } else if (entity is Directory) {
+        } else if (entity is Directory && !isExcludedScanDir(entity.path)) {
           await _collectPdfs(
             entity,
             output,

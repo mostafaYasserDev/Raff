@@ -160,6 +160,12 @@ class LibraryRepository {
     );
   }
 
+  Future<void> updateBookFilePath(int bookId, String newPath) async {
+    await (_db.update(_db.books)..where((t) => t.id.equals(bookId))).write(
+      BooksCompanion(filePath: Value(newPath)),
+    );
+  }
+
   Future<void> assignShelf(int bookId, int? shelfId) async {
     await (_db.update(_db.books)..where((t) => t.id.equals(bookId))).write(
       BooksCompanion(shelfId: Value(shelfId)),
@@ -312,6 +318,19 @@ class LibraryRepository {
     await (_db.delete(
       _db.highlights,
     )..where((t) => t.id.equals(highlightId))).go();
+  }
+
+  Future<void> updateHighlightContent({
+    required int id,
+    required String selectedText,
+    required String rectsJson,
+  }) async {
+    await (_db.update(_db.highlights)..where((t) => t.id.equals(id))).write(
+      HighlightsCompanion(
+        selectedText: Value(selectedText.trim()),
+        rectsJson: Value(rectsJson),
+      ),
+    );
   }
 
   Future<void> clearAllCoverPaths() async {

@@ -15,9 +15,11 @@ import 'package:raff/core/widgets/raff_ui.dart';
 import 'package:raff/data/database/app_database.dart';
 import 'package:raff/data/repositories/library_repository.dart';
 import 'package:raff/data/repositories/settings_repository.dart';
+import 'package:raff/features/quotes/presentation/quote_card_studio_screen.dart';
 import 'package:raff/features/reader/presentation/widgets/book_navigation_sheet.dart';
 import 'package:raff/features/reader/presentation/widgets/color_wheel_dialog.dart';
 import 'package:raff/features/reader/services/highlight_geometry.dart';
+import 'package:raff/features/reader/services/highlight_merge_helper.dart';
 import 'package:raff/features/reader/services/pdf_line_detector.dart';
 import 'package:raff/features/reader/services/smart_highlight_snapper.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
@@ -41,7 +43,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
   late final PdfTextSearcher _textSearcher = PdfTextSearcher(_pdfController);
 
   final GlobalKey _navButtonKey = GlobalKey();
-  bool _barsVisible = true;
+  bool _barsVisible = false;
   bool _initialized = false;
   bool _allowPop = false;
   int _initialPage = 1;
@@ -100,9 +102,21 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
   bool _showSearchBar = false;
   final TextEditingController _searchController = TextEditingController();
 
+  void _applySystemUiForBars(bool visible) {
+    SystemChrome.setEnabledSystemUIMode(
+      visible ? SystemUiMode.edgeToEdge : SystemUiMode.immersiveSticky,
+    ).catchError((_) {});
+  }
+
+  void _setBarsVisible(bool visible) {
+    setState(() => _barsVisible = visible);
+    _applySystemUiForBars(visible);
+  }
+
   @override
   void initState() {
     super.initState();
+    _applySystemUiForBars(_barsVisible);
     final settings = ref.read(settingsProvider);
     _lightingMode = settings.defaultLightingMode;
     _keepAwake = settings.keepScreenAwake;
@@ -130,6 +144,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
 
   @override
   void dispose() {
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge)
+        .catchError((_) {});
     _progressDebounce?.cancel();
     _highlightsSub?.cancel();
     _bookmarksSub?.cancel();
@@ -949,31 +965,58 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
           });
 
           if (!alreadyExists) {
-            final encoded = lineRects
-                .map(
-                  (r) => {
-                    'l': r.left,
-                    't': r.top,
-                    'r': r.right,
-                    'b': r.bottom,
-                    'n': 1.0,
-                  },
-                )
-                .toList();
-            final id = await ref
-                .read(libraryRepositoryProvider)
-                .addHighlight(
-                  bookId: widget.bookId,
+            final repo = ref.read(libraryRepositoryProvider);
+            final now = DateTime.now();
+            final previous = _sessionFreehandIds.isEmpty
+                ? null
+                : _bookHighlights
+                      .where((h) => h.id == _sessionFreehandIds.last)
+                      .firstOrNull;
+            final canMerge =
+                previous != null &&
+                HighlightMergeHelper.shouldMerge(
+                  previous: previous,
                   pageNumber: pageNumber,
-                  selectedText: label,
                   colorHex: _freehandColorHex,
                   highlightType: 'text',
-                  rectsJson: jsonEncode(encoded),
-                  isOrganic: ref
-                      .read(settingsProvider)
-                      .organicHighlightsEnabled,
+                  newNormRects: lineRects,
+                  now: now,
                 );
-            _sessionFreehandIds.add(id);
+
+            if (canMerge) {
+              final merged = HighlightMergeHelper.merge(
+                previous: previous,
+                newNormRects: lineRects,
+                newText: label,
+              );
+              await repo.updateHighlightContent(
+                id: previous.id,
+                selectedText: merged.selectedText,
+                rectsJson: merged.rectsJson,
+              );
+            } else {
+              final encoded = lineRects
+                  .map(
+                    (r) => {
+                      'l': r.left,
+                      't': r.top,
+                      'r': r.right,
+                      'b': r.bottom,
+                      'n': 1.0,
+                    },
+                  )
+                  .toList();
+              final id = await repo.addHighlight(
+                bookId: widget.bookId,
+                pageNumber: pageNumber,
+                selectedText: label,
+                colorHex: _freehandColorHex,
+                highlightType: 'text',
+                rectsJson: jsonEncode(encoded),
+                isOrganic: ref.read(settingsProvider).organicHighlightsEnabled,
+              );
+              _sessionFreehandIds.add(id);
+            }
           }
         }
       }
@@ -1654,7 +1697,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                 if (_tempSelNormRects.isNotEmpty) {
                   _clearTempSelection();
                 } else if (!_barsVisible) {
-                  setState(() => _barsVisible = true);
+                  _setBarsVisible(true);
                 }
               },
             },
@@ -1691,9 +1734,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                                 if (_tempSelNormRects.isNotEmpty) {
                                   _clearTempSelection();
                                 } else {
-                                  setState(() {
-                                    _barsVisible = !_barsVisible;
-                                  });
+                                  _setBarsVisible(!_barsVisible);
                                 }
                               }
                             },
@@ -1760,60 +1801,60 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                         ),
                       ),
 
-                    // Always-visible slim reading progress strip & percentage badge
-                    if (settings.showTopProgressStrip)
+                    // Minimal circular reading progress ring on the top-left
+                    if (settings.showTopProgressStrip &&
+                        !_barsVisible &&
+                        _totalPages > 0)
                       Positioned(
-                        top: 0,
-                        left: 0,
-                        right: 0,
+                        top: 10,
+                        left: 10,
                         child: IgnorePointer(
                           child: SafeArea(
                             bottom: false,
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              crossAxisAlignment: CrossAxisAlignment.end,
-                              children: [
-                                LinearProgressIndicator(
-                                  value: progressRatio,
-                                  minHeight: 2.5,
-                                  backgroundColor: chromeFg.withValues(
-                                    alpha: 0.08,
+                            child: Container(
+                              width: 36,
+                              height: 36,
+                              decoration: BoxDecoration(
+                                color: chromeBg.withValues(alpha: 0.78),
+                                shape: BoxShape.circle,
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: Colors.black.withValues(alpha: 0.08),
+                                    blurRadius: 6,
+                                    offset: const Offset(0, 2),
                                   ),
-                                  valueColor: AlwaysStoppedAnimation<Color>(
-                                    theme.colorScheme.primary.withValues(
-                                      alpha: 0.85,
-                                    ),
-                                  ),
-                                ),
-                                if (!_barsVisible && _totalPages > 0)
-                                  Padding(
-                                    padding: const EdgeInsetsDirectional.only(
-                                      top: 4,
-                                      end: 10,
-                                    ),
-                                    child: Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 7,
-                                        vertical: 2,
+                                ],
+                              ),
+                              child: Stack(
+                                alignment: Alignment.center,
+                                children: [
+                                  SizedBox(
+                                    width: 30,
+                                    height: 30,
+                                    child: CircularProgressIndicator(
+                                      value: progressRatio,
+                                      strokeWidth: 2.4,
+                                      backgroundColor: chromeFg.withValues(
+                                        alpha: 0.14,
                                       ),
-                                      decoration: BoxDecoration(
-                                        color: chromeBg.withValues(alpha: 0.72),
-                                        borderRadius: BorderRadius.circular(10),
-                                      ),
-                                      child: Text(
-                                        '$progressPercent%',
-                                        style: TextStyle(
-                                          fontFamily: AppTheme.fontFamily,
-                                          fontSize: 10.5,
-                                          fontWeight: FontWeight.w700,
-                                          color: chromeFg.withValues(
-                                            alpha: 0.85,
-                                          ),
+                                      valueColor: AlwaysStoppedAnimation<Color>(
+                                        theme.colorScheme.primary.withValues(
+                                          alpha: 0.90,
                                         ),
                                       ),
                                     ),
                                   ),
-                              ],
+                                  Text(
+                                    '$progressPercent%',
+                                    style: TextStyle(
+                                      fontFamily: AppTheme.fontFamily,
+                                      fontSize: 9.0,
+                                      fontWeight: FontWeight.w800,
+                                      color: chromeFg.withValues(alpha: 0.88),
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
                         ),
@@ -2201,6 +2242,41 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                                             _freehandColorHex,
                                             askNote: true,
                                           ),
+                                    ),
+                                    IconButton(
+                                      tooltip: s.isArabic
+                                          ? 'بطاقة اقتباس'
+                                          : 'Quote card',
+                                      visualDensity: VisualDensity.compact,
+                                      icon: Icon(
+                                        Icons.format_quote_rounded,
+                                        color: chromeFg,
+                                        size: 20,
+                                      ),
+                                      onPressed: () {
+                                        final normRects = List<Rect>.from(
+                                          _tempSelNormRects,
+                                        );
+                                        final text = _tempSelText;
+                                        final page = _tempSelPageNumber;
+                                        _clearTempSelection();
+                                        Navigator.of(context).push(
+                                          MaterialPageRoute(
+                                            builder: (_) =>
+                                                QuoteCardStudioScreen(
+                                                  quoteText: text,
+                                                  bookTitle: book.title,
+                                                  author: book.author,
+                                                  pageNumber: page,
+                                                  filePath: book.filePath,
+                                                  coverPath: book.coverPath,
+                                                  normRects: normRects,
+                                                  highlightColorHex:
+                                                      _freehandColorHex,
+                                                ),
+                                          ),
+                                        );
+                                      },
                                     ),
                                     if (_tempSelHasRealText)
                                       IconButton(
