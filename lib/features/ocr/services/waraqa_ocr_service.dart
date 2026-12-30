@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
+import 'dart:ui' show Rect;
 
 import 'package:flutter_onnxruntime/flutter_onnxruntime.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -284,10 +285,54 @@ class WaraqaOcrService {
     _loadedModelPath = modelPath;
   }
 
+  /// Groups normalized highlight rects into visual lines sorted top-to-bottom,
+  /// and sorts segments inside each line right-to-left (Arabic RTL reading order).
+  static List<List<Rect>> sortAndGroupHighlightRects(List<Rect> rects) {
+    final valid = rects
+        .where((r) => r.width > 0.001 && r.height > 0.001)
+        .toList(growable: false);
+    if (valid.isEmpty) return const [];
+
+    final byTop = [...valid]..sort((a, b) => a.top.compareTo(b.top));
+    final lines = <List<Rect>>[];
+
+    for (final rect in byTop) {
+      var placed = false;
+      for (final line in lines) {
+        final lineTop = line.map((e) => e.top).reduce(math.min);
+        final lineBottom = line.map((e) => e.bottom).reduce(math.max);
+        final overlapTop = math.max(lineTop, rect.top);
+        final overlapBottom = math.min(lineBottom, rect.bottom);
+        final overlap = math.max(0.0, overlapBottom - overlapTop);
+        final minHeight = math.min(lineBottom - lineTop, rect.height);
+        if (minHeight > 0 && (overlap / minHeight) >= 0.45) {
+          line.add(rect);
+          placed = true;
+          break;
+        }
+      }
+      if (!placed) lines.add([rect]);
+    }
+
+    lines.sort((a, b) {
+      final topA = a.map((e) => e.top).reduce(math.min);
+      final topB = b.map((e) => e.top).reduce(math.min);
+      return topA.compareTo(topB);
+    });
+
+    for (final line in lines) {
+      line.sort((a, b) => b.right.compareTo(a.right));
+    }
+    return lines;
+  }
+
   /// Recognizes one or multiple printed Arabic lines from a PNG/JPEG clip.
+  /// When [highlightRects] (normalized `[0..1]` inside the clip) are provided,
+  /// OCR runs **only** on those cropped highlighted regions in RTL reading order.
   Future<OcrResult> recognizeClipPng({
     required Uint8List pngBytes,
     required String modelPath,
+    List<Rect>? highlightRects,
   }) async {
     final sw = Stopwatch()..start();
     await _ensureLoaded(modelPath);
@@ -303,6 +348,71 @@ class WaraqaOcrService {
     }
 
     final gray = img.grayscale(decoded);
+    final outLines = <String>[];
+    final confs = <double>[];
+
+    final grouped = (highlightRects != null && highlightRects.isNotEmpty)
+        ? sortAndGroupHighlightRects(highlightRects)
+        : const <List<Rect>>[];
+
+    if (grouped.isNotEmpty) {
+      const padPx = 4;
+      for (final lineRects in grouped) {
+        final segTexts = <String>[];
+        for (final r in lineRects) {
+          final x0 = ((r.left * gray.width).floor() - padPx).clamp(
+            0,
+            gray.width - 1,
+          );
+          final y0 = ((r.top * gray.height).floor() - padPx).clamp(
+            0,
+            gray.height - 1,
+          );
+          final x1 = ((r.right * gray.width).ceil() + padPx).clamp(
+            x0 + 1,
+            gray.width,
+          );
+          final y1 = ((r.bottom * gray.height).ceil() + padPx).clamp(
+            y0 + 1,
+            gray.height,
+          );
+          final crop = img.copyCrop(
+            gray,
+            x: x0,
+            y: y0,
+            width: x1 - x0,
+            height: y1 - y0,
+          );
+          final (segLines, segConfs) = await _recognizeImageBands(crop);
+          if (segLines.isNotEmpty) {
+            segTexts.add(segLines.join(' '));
+            confs.addAll(segConfs);
+          }
+        }
+        final joined = segTexts.join(' ').trim();
+        if (joined.isNotEmpty) outLines.add(joined);
+      }
+    } else {
+      final (allLines, allConfs) = await _recognizeImageBands(gray);
+      outLines.addAll(allLines);
+      confs.addAll(allConfs);
+    }
+
+    sw.stop();
+    final avgConf = confs.isEmpty
+        ? 0.0
+        : confs.reduce((a, b) => a + b) / confs.length;
+    return OcrResult(
+      text: outLines.join('\n'),
+      confidence: avgConf,
+      durationMs: sw.elapsedMilliseconds,
+      lineCount: outLines.length,
+    );
+  }
+
+  Future<(List<String>, List<double>)> _recognizeImageBands(
+    img.Image gray,
+  ) async {
     final bands = splitLineBands(gray);
     final outLines = <String>[];
     final confs = <double>[];
@@ -356,17 +466,7 @@ class WaraqaOcrService {
         await wVal.dispose();
       }
     }
-
-    sw.stop();
-    final avgConf = confs.isEmpty
-        ? 0.0
-        : confs.reduce((a, b) => a + b) / confs.length;
-    return OcrResult(
-      text: outLines.join('\n'),
-      confidence: avgConf,
-      durationMs: sw.elapsedMilliseconds,
-      lineCount: outLines.length,
-    );
+    return (outLines, confs);
   }
 
   /// Prepares one grayscale line image to match Waraqa's exact spec:

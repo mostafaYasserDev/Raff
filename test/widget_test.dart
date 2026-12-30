@@ -952,4 +952,24 @@ void main() {
     expect(info.sizeBytes, 14430201);
     expect(info.sha256, '37acb628');
   });
+
+  test('WaraqaOcrService sortAndGroupHighlightRects sorts lines top-to-bottom and RTL', () {
+    final grouped = WaraqaOcrService.sortAndGroupHighlightRects(const [
+      // Second line (lower y)
+      Rect.fromLTRB(0.10, 0.55, 0.40, 0.72),
+      // First line left segment
+      Rect.fromLTRB(0.10, 0.12, 0.35, 0.28),
+      // First line right segment (should come first in RTL!)
+      Rect.fromLTRB(0.55, 0.10, 0.90, 0.29),
+      // Degenerate empty rect (must be dropped)
+      Rect.fromLTRB(0.20, 0.40, 0.20, 0.50),
+    ]);
+
+    expect(grouped.length, 2);
+    expect(grouped[0].length, 2);
+    expect(grouped[0][0].right, closeTo(0.90, 0.001));
+    expect(grouped[0][1].right, closeTo(0.35, 0.001));
+    expect(grouped[1].length, 1);
+    expect(grouped[1][0].top, closeTo(0.55, 0.001));
+  });
 }

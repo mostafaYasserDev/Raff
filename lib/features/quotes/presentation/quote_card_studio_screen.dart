@@ -186,7 +186,7 @@ class _QuoteCardStudioScreenState extends ConsumerState<QuoteCardStudioScreen> {
     }
   }
 
-  Future<void> _runOfflineOcr() async {
+  Future<void> _runOfflineOcr({bool highlightedOnly = true}) async {
     if (_runningOcr || _clipBytes == null) return;
     final s = AppStrings.of(context);
     final ocrState = ref.read(ocrModelManagerProvider);
@@ -212,7 +212,7 @@ class _QuoteCardStudioScreenState extends ConsumerState<QuoteCardStudioScreen> {
               OcrDownloadCard(
                 onReady: () {
                   if (sheetCtx.mounted) Navigator.pop(sheetCtx);
-                  _runOfflineOcr();
+                  _runOfflineOcr(highlightedOnly: highlightedOnly);
                 },
               ),
             ],
@@ -229,6 +229,7 @@ class _QuoteCardStudioScreenState extends ConsumerState<QuoteCardStudioScreen> {
           .recognizeClipPng(
             pngBytes: _clipBytes!,
             modelPath: ocrState.installedPath!,
+            highlightRects: highlightedOnly ? _clipRelativeRects : null,
           );
       if (!mounted) return;
       if (result.text.trim().isEmpty) {
@@ -245,7 +246,7 @@ class _QuoteCardStudioScreenState extends ConsumerState<QuoteCardStudioScreen> {
       final ctrl = TextEditingController(text: result.text);
       final confPct = (result.confidence * 100).round();
       final sec = (result.durationMs / 1000).toStringAsFixed(1);
-      final accept = await showDialog<bool>(
+      final dialogResult = await showDialog<String>(
         context: context,
         builder: (dctx) => AlertDialog(
           title: Text(
@@ -263,6 +264,25 @@ class _QuoteCardStudioScreenState extends ConsumerState<QuoteCardStudioScreen> {
                   color: Theme.of(dctx).colorScheme.onSurfaceVariant,
                 ),
               ),
+              if (highlightedOnly && _clipRelativeRects.isNotEmpty) ...[
+                const SizedBox(height: 4),
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: TextButton.icon(
+                    onPressed: () => Navigator.pop(dctx, 'full'),
+                    style: TextButton.styleFrom(
+                      padding: EdgeInsets.zero,
+                      minimumSize: const Size(0, 28),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    icon: const Icon(Icons.crop_free_rounded, size: 15),
+                    label: Text(
+                      s.isArabic ? 'قراءة القصاصة كاملة' : 'Read full clip',
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                  ),
+                ),
+              ],
               const SizedBox(height: 10),
               TextField(
                 controller: ctrl,
@@ -274,11 +294,11 @@ class _QuoteCardStudioScreenState extends ConsumerState<QuoteCardStudioScreen> {
           ),
           actions: [
             TextButton(
-              onPressed: () => Navigator.pop(dctx, false),
+              onPressed: () => Navigator.pop(dctx, 'cancel'),
               child: Text(s.cancel),
             ),
             FilledButton(
-              onPressed: () => Navigator.pop(dctx, true),
+              onPressed: () => Navigator.pop(dctx, 'accept'),
               child: Text(
                 s.isArabic ? 'تحويل إلى بطاقة نصّية' : 'Use as text card',
               ),
@@ -286,13 +306,19 @@ class _QuoteCardStudioScreenState extends ConsumerState<QuoteCardStudioScreen> {
           ],
         ),
       );
-      if (accept == true && mounted) {
+      final acceptedText = ctrl.text.trim();
+      ctrl.dispose();
+      if (dialogResult == 'full' && mounted) {
+        setState(() => _runningOcr = false);
+        await _runOfflineOcr(highlightedOnly: false);
+        return;
+      }
+      if (dialogResult == 'accept' && mounted) {
         setState(() {
-          _quoteText = ctrl.text.trim();
+          _quoteText = acceptedText;
           _mode = QuoteCardMode.text;
         });
       }
-      ctrl.dispose();
     } catch (e) {
       if (mounted) appSnack(context, '$e', isError: true);
     } finally {

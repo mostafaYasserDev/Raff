@@ -93,9 +93,13 @@
 - `✅ مكتملة` — **زر مشاركة مباشرة للكتاب** لإرسال ملف الـ PDF أو بياناته عبر قائمة المشاركة في النظام — **المسؤول:** مصطفى
 
 ### 💬 مشاركة الاقتباسات (Quote Sharing) — للكتب النصية والمصوّرة
-- `⬜ لم تبدأ` — مُولّد بطاقة اقتباس بصرية فخمة للكتب النصية والـ OCR (خط ثمانية بالسواش + اسم الكتاب والمؤلف + رقم الصفحة + شعار رفّ + خلفيات متعددة) ومشاركتها كـ PNG — **المسؤول:** —
-- `⬜ لم تبدأ` — **حل الكتب المصوّرة بدون OCR — القصاصة الورقية (`Image Clip Card`):** قص منطقة التظليل مباشرةً من صفحة الـ PDF بدقة عالية ودمجها كقصاصة ورقية أنيقة داخل بطاقة الاقتباس (مجاني وأوفلاين 100%) — **المسؤول:** —
-- `⬜ لم تبدأ` — تحويل اقتباس مصوّر إلى نص قابل للتعديل عبر OCR محلي أو عبر Groq Vision (اختياري) — **المسؤول:** —
+- `✅ مكتملة` — **مُولّد بطاقة اقتباس بصرية (`QuoteCardStudioScreen`)** للكتب النصية والـ OCR (خط ثمانية بالسواش + اسم الكتاب والمؤلف + رقم الصفحة + شعار رفّ + 5 سمات + 3 نسب أبعاد) وتصدير/مشاركة كـ `PNG` بدقة `3x` — **المسؤول:** مصطفى
+- `✅ مكتملة` — **حل الكتب المصوّرة بدون OCR — القصاصة الورقية (`Image Clip Card`):** قص منطقة التظليل مباشرةً من صفحة الـ PDF بدقة عالية (كوضع افتراضي) مع خيار إظهار **`التظليل`** وتمويه **`ضبابي`** لما خارج التظليل + دمج السطور المتتالية (`HighlightMergeHelper`) — **المسؤول:** مصطفى
+- `✅ مكتملة` — **تحويل القصاصة إلى نص قابل للتعديل أوفلاين (محرّك «ورقة» — `Apache-2.0`):** تنزيل عند الطلب عبر `ocr_models.json` من `raffapp.pages.dev` (مع رابط احتياطي من Hugging Face وفحص `SHA-256`)، واستخراج **النص المظلّل فقط** مرتبًا `RTL` مع خيار «قراءة القصاصة كاملة» وتعديل النص قبل التحويل لبطاقة نصّية — **المسؤول:** مصطفى
+
+### 📖 تحسينات القارئ وإدارة المجلدات (بعد `v0.0.2` — قيد التجهيز للإصدار القادم)
+- `✅ مكتملة` — وضع ملء الشاشة التلقائي داخل القارئ (`immersiveSticky`) وإخفاء شريط الساعة والبطارية أثناء القراءة مع دائرة نسبة مدمجة بدل الشريط العلوي — **المسؤول:** مصطفى
+- `✅ مكتملة` — إصلاح صلاحية فحص ملفات Android (`MANAGE_EXTERNAL_STORAGE`) وإضافة **مدير مجلدات الكتب (`BookFoldersPage`)** لتصفّح المجلدات ونقل الكتب بينها بأمان — **المسؤول:** مصطفى
 
 ### 🤖 الذكاء الاصطناعي الاختياري (BYOK — مفتاح مجاني مثل Groq)
 - `⬜ لم تبدأ` — إعدادات مفتاح API شخصي (**Groq** / مزوّدات متوافقة مع OpenAI) يُحفظ محليًا ومشفّرًا على جهاز المستخدم فقط — **المسؤول:** —
@@ -150,4 +154,4 @@ flutter build apk --release --split-per-abi
 - **Website:** https://raffapp.pages.dev/
 - **Downloads (`v0.0.2`):** [GitHub Releases](https://github.com/mostafaYasserDev/Raff/releases/tag/v0.0.2)
 - **Design & Engineering Rules:** [docs/DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md)
-- **Team Roadmap:** See the collaborative checklist above (`⬜ لم تبدأ` • `🟡 قيد العمل` • `✅ مكتملة`) covering the Telegram/iOS UX & motion overhaul, 6 realistic Book-Spine styles (including cover-infused Classic Leather), physics drag-and-drop reorder & pinned books, decoupled Light/Dark/Auto app theme vs reader page lighting, Read Later & direct PDF sharing, pull-to-refresh with live non-destructive filters, custom encrypted `.raff` v1 backups (`Argon2id` + `XChaCha20-Poly1305` + `AAD`), quote sharing (including image-clip cards for non-OCR books), optional BYOK Groq AI, EPUB/TXT support, Markdown/Obsidian/PDF exports, optional cloud sync, and reading stats.
+- **Team Roadmap:** See the collaborative checklist above (`⬜ لم تبدأ` • `🟡 قيد العمل` • `✅ مكتملة`) covering the Telegram/iOS UX & motion overhaul, 6 realistic Book-Spine styles (including cover-infused Classic Leather), physics drag-and-drop reorder & pinned books, decoupled Light/Dark/Auto app theme vs reader page lighting, Read Later & direct PDF sharing, pull-to-refresh with live non-destructive filters, custom encrypted `.raff` v1 backups (`Argon2id` + `XChaCha20-Poly1305` + `AAD`), Quote Card Studio (paper-clip default, highlight/blur focus toggles, multi-stroke merging), offline Arabic OCR powered by Waraqa (`Apache-2.0`, highlight-only RTL extraction), reader fullscreen & folder manager, and upcoming items (optional BYOK Groq AI, EPUB/TXT support, Markdown/Obsidian/PDF exports, optional cloud sync, and reading stats).
