@@ -39,17 +39,22 @@ class SmartHighlightSnapper {
       return const [];
     }
 
-    final x0 =
-        (normalizedSelection.left * imageWidth).floor().clamp(0, imageWidth - 1);
-    final x1 = (normalizedSelection.right * imageWidth)
-        .ceil()
-        .clamp(x0 + 1, imageWidth);
-    final y0 = (normalizedSelection.top * imageHeight)
-        .floor()
-        .clamp(0, imageHeight - 1);
-    final y1 = (normalizedSelection.bottom * imageHeight)
-        .ceil()
-        .clamp(y0 + 1, imageHeight);
+    final x0 = (normalizedSelection.left * imageWidth).floor().clamp(
+      0,
+      imageWidth - 1,
+    );
+    final x1 = (normalizedSelection.right * imageWidth).ceil().clamp(
+      x0 + 1,
+      imageWidth,
+    );
+    final y0 = (normalizedSelection.top * imageHeight).floor().clamp(
+      0,
+      imageHeight - 1,
+    );
+    final y1 = (normalizedSelection.bottom * imageHeight).ceil().clamp(
+      y0 + 1,
+      imageHeight,
+    );
     final spanW = x1 - x0;
     final spanH = y1 - y0;
     if (spanW < 4 || spanH < 4) return const [];
@@ -198,7 +203,9 @@ class SmartHighlightSnapper {
         rawLeft: rawL,
         rawRight: rawR,
       );
-      return [Rect.fromLTRB(snapped.left, only.top, snapped.right, only.bottom)];
+      return [
+        Rect.fromLTRB(snapped.left, only.top, snapped.right, only.bottom),
+      ];
     }
 
     final firstPt = startNorm.dy <= endNorm.dy ? startNorm : endNorm;
@@ -215,7 +222,9 @@ class SmartHighlightSnapper {
           rawLeft: rawL.clamp(0.0, 1.0),
           rawRight: rawR.clamp(0.0, 1.0),
         );
-        out.add(Rect.fromLTRB(snapped.left, line.top, snapped.right, line.bottom));
+        out.add(
+          Rect.fromLTRB(snapped.left, line.top, snapped.right, line.bottom),
+        );
       } else if (i == indexed.length - 1) {
         final rawL = isRtl ? lastPt.dx : min(lineMarginLeft, lastPt.dx);
         final rawR = isRtl ? max(lineMarginRight, lastPt.dx) : lastPt.dx;
@@ -224,7 +233,9 @@ class SmartHighlightSnapper {
           rawLeft: rawL.clamp(0.0, 1.0),
           rawRight: rawR.clamp(0.0, 1.0),
         );
-        out.add(Rect.fromLTRB(snapped.left, line.top, snapped.right, line.bottom));
+        out.add(
+          Rect.fromLTRB(snapped.left, line.top, snapped.right, line.bottom),
+        );
       } else {
         out.add(Rect.fromLTRB(line.left, line.top, line.right, line.bottom));
       }
@@ -236,10 +247,14 @@ class SmartHighlightSnapper {
   static List<Map<String, double>> buildFallbackStraightBand(
     Rect normalizedSelection,
   ) {
-    final l =
-        min(normalizedSelection.left, normalizedSelection.right).clamp(0.0, 1.0);
-    final r =
-        max(normalizedSelection.left, normalizedSelection.right).clamp(0.0, 1.0);
+    final l = min(
+      normalizedSelection.left,
+      normalizedSelection.right,
+    ).clamp(0.0, 1.0);
+    final r = max(
+      normalizedSelection.left,
+      normalizedSelection.right,
+    ).clamp(0.0, 1.0);
     final cy = normalizedSelection.center.dy.clamp(0.0, 1.0);
     final rawH = normalizedSelection.height;
     final h = rawH < 0.022 ? 0.026 : rawH.clamp(0.024, 0.045);
@@ -274,8 +289,12 @@ class SmartHighlightSnapper {
 
     // For multi-line drags, capture the full reading span across the page width;
     // for single-line drags, capture strictly between startX and endX.
-    final selL = isMultiLine ? 0.05 : min(startNorm.dx, endNorm.dx).clamp(0.0, 1.0);
-    final selR = isMultiLine ? 0.95 : max(startNorm.dx, endNorm.dx).clamp(0.0, 1.0);
+    final selL = isMultiLine
+        ? 0.05
+        : min(startNorm.dx, endNorm.dx).clamp(0.0, 1.0);
+    final selR = isMultiLine
+        ? 0.95
+        : max(startNorm.dx, endNorm.dx).clamp(0.0, 1.0);
     final expandedTop = (topNorm - 0.010).clamp(0.0, 1.0);
     final expandedBot = (botNorm + 0.010).clamp(0.0, 1.0);
 
@@ -306,9 +325,11 @@ class SmartHighlightSnapper {
             if (!isMultiLine && (cx < selL || cx > selR)) continue;
 
             final dStart =
-                (cx - firstAnchor.dx).abs() * 1.2 + (cy - firstAnchor.dy).abs() * 4.0;
+                (cx - firstAnchor.dx).abs() * 1.2 +
+                (cy - firstAnchor.dy).abs() * 4.0;
             final dEnd =
-                (cx - lastAnchor.dx).abs() * 1.2 + (cy - lastAnchor.dy).abs() * 4.0;
+                (cx - lastAnchor.dx).abs() * 1.2 +
+                (cy - lastAnchor.dy).abs() * 4.0;
             if (dStart < bestStartDist) {
               bestStartDist = dStart;
               firstIdx = i;
@@ -377,14 +398,21 @@ class SmartHighlightSnapper {
           final gray = Uint8List(count);
           for (int i = 0; i < count; i++) {
             final o = i * 4;
-            gray[i] = ((pixels[o + 2] * 77 + pixels[o + 1] * 150 + pixels[o] * 29) >> 8);
+            gray[i] =
+                ((pixels[o + 2] * 77 + pixels[o + 1] * 150 + pixels[o] * 29) >>
+                8);
           }
 
           final detected = findInkLineBands(
             grayscale: gray,
             imageWidth: rendered.width,
             imageHeight: rendered.height,
-            normalizedSelection: Rect.fromLTRB(selL, expandedTop, selR, expandedBot),
+            normalizedSelection: Rect.fromLTRB(
+              selL,
+              expandedTop,
+              selR,
+              expandedBot,
+            ),
           );
           if (detected.isNotEmpty) {
             final clipped = applyReadingOrderMultiLine(

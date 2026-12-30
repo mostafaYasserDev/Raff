@@ -27,7 +27,8 @@ class AppStrings {
   // Library
   String get searchBooksHint =>
       isArabic ? 'ابحث في كتبك أو المؤلفين...' : 'Search books or authors...';
-  String get continueReading => isArabic ? 'متابعة القراءة' : 'Continue Reading';
+  String get continueReading =>
+      isArabic ? 'متابعة القراءة' : 'Continue Reading';
   String get allBooks => isArabic ? 'الكل' : 'All';
   String get favorites => isArabic ? 'المفضلة' : 'Favorites';
   String get addShelf => isArabic ? 'رفّ جديد' : 'New Shelf';
@@ -42,8 +43,7 @@ class AppStrings {
   String get done => isArabic ? 'تم' : 'Done';
   String get importPdf => isArabic ? 'إضافة كتاب' : 'Add Book';
   String get pickFiles => isArabic ? 'اختيار ملفات PDF' : 'Pick PDF files';
-  String get scanFolder =>
-      isArabic ? 'فحص مجلد الكتب' : 'Scan books folder';
+  String get scanFolder => isArabic ? 'فحص مجلد الكتب' : 'Scan books folder';
   String get scanDevice =>
       isArabic ? 'فحص ملفات الجهاز' : 'Scan device storage';
   String get emptyLibraryTitle =>
@@ -57,10 +57,10 @@ class AppStrings {
       isArabic ? 'جاري البحث عن كتب PDF...' : 'Scanning for PDF books...';
   String booksAdded(int count) => isArabic
       ? (count == 0
-          ? 'لم يتم العثور على كتب جديدة'
-          : count == 1
-              ? 'تمت إضافة كتاب واحد'
-              : 'تمت إضافة $count كتب')
+            ? 'لم يتم العثور على كتب جديدة'
+            : count == 1
+            ? 'تمت إضافة كتاب واحد'
+            : 'تمت إضافة $count كتب')
       : (count == 0 ? 'No new books found' : '$count book(s) added');
 
   String get sortRecentRead => isArabic ? 'الأحدث قراءةً' : 'Recently read';
@@ -74,23 +74,20 @@ class AppStrings {
   String get completed => isArabic ? 'مكتمل' : 'Completed';
   String get removeFromLibrary =>
       isArabic ? 'إزالة من الرفّ' : 'Remove from shelf';
-  String get deleteConfirmTitle =>
-      isArabic ? 'إزالة الكتاب؟' : 'Remove book?';
+  String get deleteConfirmTitle => isArabic ? 'إزالة الكتاب؟' : 'Remove book?';
   String get deleteConfirmBody => isArabic
       ? 'سيتم حذف الكتاب مع علاماته ومظلّلاته من رفّك. (الملف الأصلي على جهازك يبقى محفوظًا إذا اخترت وضع المرجع)'
       : 'This removes the book, its bookmarks, and highlights from your shelf.';
   String get moveToShelf => isArabic ? 'نقل إلى رفّ' : 'Move to shelf';
   String get noShelf => isArabic ? 'بدون رفّ' : 'No shelf';
-  String get addToFavorites =>
-      isArabic ? 'إضافة للمفضلة' : 'Add to favorites';
+  String get addToFavorites => isArabic ? 'إضافة للمفضلة' : 'Add to favorites';
   String get removeFromFavorites =>
       isArabic ? 'إزالة من المفضلة' : 'Remove from favorites';
 
   // Import Mode Choice
   String get importModeTitle =>
       isArabic ? 'طريقة حفظ الكتب' : 'How to store imported books';
-  String get importModeCopy =>
-      isArabic ? 'نسخ داخل التطبيق' : 'Copy into app';
+  String get importModeCopy => isArabic ? 'نسخ داخل التطبيق' : 'Copy into app';
   String get importModeCopyDesc => isArabic
       ? 'يضمن بقاء الكتاب حتى لو حُذف من مجلد التنزيلات'
       : 'Keeps the book safe even if deleted from Downloads';
@@ -122,8 +119,7 @@ class AppStrings {
   String get searchInBook => isArabic ? 'بحث في الكتاب' : 'Search in book';
   String get searchHintInBook =>
       isArabic ? 'اكتب كلمة للبحث...' : 'Type a word to search...';
-  String get noSearchResults =>
-      isArabic ? 'لا توجد نتائج' : 'No results found';
+  String get noSearchResults => isArabic ? 'لا توجد نتائج' : 'No results found';
   String get tableOfContents => isArabic ? 'الفهرس' : 'Contents';
   String get noOutline => isArabic
       ? 'لا يحتوي هذا الكتاب على فهرس'
@@ -135,8 +131,10 @@ class AppStrings {
   String get scrollHorizontal => isArabic ? 'أفقي' : 'Horizontal';
   String get scrollFacing => isArabic ? 'صفحتان' : 'Facing';
   String get readingDirection => isArabic ? 'اتجاه القراءة' : 'Direction';
-  String get directionRtl => isArabic ? 'يمين ← يسار' : 'Right to Left';
-  String get directionLtr => isArabic ? 'يسار → يمين' : 'Left to Right';
+  String get directionRtl =>
+      isArabic ? 'من اليمين إلى اليسار' : 'Right to Left';
+  String get directionLtr =>
+      isArabic ? 'من اليسار إلى اليمين' : 'Left to Right';
   String get lightingMode => isArabic ? 'إضاءة القراءة' : 'Lighting';
   String get modeLight => isArabic ? 'ورقي' : 'Paper';
   String get modeSepia => isArabic ? 'سيبيا' : 'Sepia';
@@ -152,8 +150,7 @@ class AppStrings {
   String get noteHint =>
       isArabic ? 'ملاحظة قصيرة (اختياري)...' : 'Short note (optional)...';
   String get highlightText => isArabic ? 'تظليل النص' : 'Highlight';
-  String get highlightSaved =>
-      isArabic ? 'تم حفظ التظليل' : 'Highlight saved';
+  String get highlightSaved => isArabic ? 'تم حفظ التظليل' : 'Highlight saved';
   String get highlightRemoved =>
       isArabic ? 'تم حذف التظليل' : 'Highlight deleted';
   String get pickHighlightColor =>
@@ -171,9 +168,8 @@ class AppStrings {
   String get tabBookmarks => isArabic ? 'العلامات' : 'Bookmarks';
   String get tabHighlights => isArabic ? 'المظلّلات' : 'Highlights';
   String get tabFavorites => isArabic ? 'المفضلة' : 'Favorites';
-  String get emptyBookmarks => isArabic
-      ? 'لا توجد علامات مرجعية بعد'
-      : 'No bookmarks saved yet';
+  String get emptyBookmarks =>
+      isArabic ? 'لا توجد علامات مرجعية بعد' : 'No bookmarks saved yet';
   String get emptyHighlights => isArabic
       ? 'حدّد أي نص داخل الكتاب لتظليله والرجوع إليه هنا'
       : 'Select text inside a book to highlight it here';
@@ -216,8 +212,7 @@ class AppStrings {
   String get organicHighlightsDesc => isArabic
       ? 'يضيف تعرّجات عشوائية هادئة للتظليل الآلي ليبدو كقلم حقيقي'
       : 'Adds subtle organic wobble to text highlights like a real marker';
-  String get freehandHighlight =>
-      isArabic ? 'تظليل حر' : 'Freehand highlight';
+  String get freehandHighlight => isArabic ? 'تظليل حر' : 'Freehand highlight';
   String get freehandLabel => isArabic ? 'تظليل يدوي' : 'Freehand highlight';
   String get autoSnapHighlightLabel =>
       isArabic ? 'تظليل سطر (مُصوّر)' : 'Line highlight';
@@ -230,19 +225,20 @@ class AppStrings {
       isArabic ? 'معاينة لون التظليل فوق النص' : 'Sample highlighted line';
   String get undo => isArabic ? 'تراجع' : 'Undo';
   String get focusMode => isArabic ? 'وضع التركيز' : 'Focus mode';
-  String get focusModeDnd =>
-      isArabic ? 'إيقاف إشعارات الهاتف تلقائيًا' : 'Silence phone notifications';
+  String get focusModeDnd => isArabic
+      ? 'إيقاف إشعارات الهاتف تلقائيًا'
+      : 'Silence phone notifications';
   String get focusModeDndDesc => isArabic
       ? 'يفعّل عدم الإزعاج على Android أثناء القراءة (يتطلب إذنًا لمرة واحدة)'
       : 'Enables Android Do Not Disturb while reading (one-time permission)';
-  String get grantDndPermission =>
-      isArabic ? 'منح الإذن' : 'Grant permission';
+  String get grantDndPermission => isArabic ? 'منح الإذن' : 'Grant permission';
   String get showTopProgressStrip =>
       isArabic ? 'شريط النسبة العلوي' : 'Top progress strip';
   String get showTopProgressStripDesc => isArabic
       ? 'يبقي شريطًا رفيعًا ونسبة القراءة % ظاهرين أعلى الصفحة'
       : 'Keeps a slim reading progress bar and % visible at the top';
-  String get marginCrop => isArabic ? 'قص الهوامش البيضاء' : 'Crop page margins';
+  String get marginCrop =>
+      isArabic ? 'قص الهوامش البيضاء' : 'Crop page margins';
   String get marginCropOff => isArabic ? 'إيقاف' : 'Off';
   String get maxPageDialogTitle =>
       isArabic ? 'أين تريد حفظ مكان القراءة؟' : 'Save reading position?';
@@ -257,9 +253,8 @@ class AppStrings {
   // Delete 2 options
   String get deleteChoiceTitle =>
       isArabic ? 'كيف تريد إزالة الكتاب؟' : 'How would you like to remove it?';
-  String deleteChoiceTitleMultiple(int count) => isArabic
-      ? 'إزالة $count كتب'
-      : 'Remove $count books';
+  String deleteChoiceTitleMultiple(int count) =>
+      isArabic ? 'إزالة $count كتب' : 'Remove $count books';
   String get removeFromAppOnly =>
       isArabic ? 'إزالة من رفّ فقط' : 'Remove from Raff only';
   String get removeFromAppOnlyDesc => isArabic
@@ -270,13 +265,26 @@ class AppStrings {
   String get deleteFromDeviceDesc => isArabic
       ? 'يحذف الكتاب وملف الـ PDF الفعلي من مساحة التخزين تمامًا'
       : 'Deletes the book and the actual PDF file permanently';
+  String booksRemovedAppOnly(int count) => isArabic
+      ? (count == 1 ? 'تمت إزالة الكتاب من رفّ' : 'تمت إزالة $count كتب من رفّ')
+      : (count == 1
+            ? 'Book removed from Raff'
+            : '$count books removed from Raff');
+  String booksDeletedFromDevice(int count) => isArabic
+      ? (count == 1
+            ? 'سيتم حذف الكتاب من الهاتف خلال 3 ثوانٍ'
+            : 'سيتم حذف $count كتب من الهاتف خلال 3 ثوانٍ')
+      : (count == 1
+            ? 'Deleting book from device in 3s'
+            : 'Deleting $count books from device in 3s');
 
   // Multi-select
   String get selectBooks => isArabic ? 'تحديد' : 'Select';
   String get selectAll => isArabic ? 'تحديد الكل' : 'Select all';
   String selectedCount(int count) =>
       isArabic ? 'تم تحديد $count' : '$count selected';
-  String get renameShelf => isArabic ? 'إعادة تسمية المجموعة' : 'Rename collection';
+  String get renameShelf =>
+      isArabic ? 'إعادة تسمية المجموعة' : 'Rename collection';
   String get deleteShelf => isArabic ? 'حذف المجموعة' : 'Delete collection';
   String get deleteShelfConfirm => isArabic
       ? 'سيتم حذف المجموعة فقط وتبقى جميع كتبها في الرفّ.'
@@ -297,14 +305,149 @@ class AppStrings {
       isArabic ? 'أقل من $pages صفحة' : 'Fewer than $pages pages';
   String booksAddedWithSkipped(int added, int skipped) => isArabic
       ? (skipped > 0
-          ? 'تمت إضافة $added كتاب (وتم تجاهل $skipped بالفلتر)'
-          : booksAdded(added))
+            ? 'تمت إضافة $added كتاب (وتم تجاهل $skipped بالفلتر)'
+            : booksAdded(added))
       : (skipped > 0
-          ? '$added added ($skipped skipped by filters)'
-          : booksAdded(added));
+            ? '$added added ($skipped skipped by filters)'
+            : booksAdded(added));
+  String get readingNow => isArabic ? 'أقرأ الآن' : 'Reading now';
+  String get showBookCovers =>
+      isArabic ? 'إظهار أغلفة الكتب' : 'Show book covers';
+  String get spineStyleTitle =>
+      isArabic ? 'نمط كعب الكتاب' : 'Book spine style';
+
+  String spineStyleName(SpineStyle style) {
+    return switch (style) {
+      SpineStyle.coverColor => isArabic ? 'لَوْن الغلاف' : 'Cover Hue',
+      SpineStyle.linenSeries => isArabic ? 'سلسلة الكتّان' : 'Linen Series',
+      SpineStyle.frostedWash => isArabic ? 'طيف الغلاف' : 'Frosted Wash',
+      SpineStyle.classicLeather =>
+        isArabic ? 'التجليد التراثي' : 'Classic Leather',
+      SpineStyle.sewnArchive => isArabic ? 'الأرشيف الورقي' : 'Sewn Archive',
+      SpineStyle.halfCloth => isArabic ? 'نصف القماش' : 'Half-Cloth',
+    };
+  }
+
+  String spineStyleDesc(SpineStyle style) {
+    return switch (style) {
+      SpineStyle.coverColor =>
+        isArabic
+            ? 'يُستخرج لون كل كعب تلقائيًا من متوسط لون غلافه الحقيقي'
+            : 'Each spine takes a balanced hue extracted from its cover',
+      SpineStyle.linenSeries =>
+        isArabic
+            ? 'أكعاب كتّانية موحّدة بشريط لوني مميّز من لون كل كتاب'
+            : 'Uniform linen spines marked by top & bottom cover-hue bands',
+      SpineStyle.frostedWash =>
+        isArabic
+            ? 'طيف ضبابي ناعم من الغلاف خلف طبقة داكنة هادئة'
+            : 'Soft blurred cover wash behind a calm dark scrim',
+      SpineStyle.classicLeather =>
+        isArabic
+            ? 'جلد طبيعي مشرّب بالغلاف بأربطة بارزة ورقعة عنوان مذهّبة'
+            : 'Cover-infused leather binding with raised cords & gilt plate',
+      SpineStyle.sewnArchive =>
+        isArabic
+            ? 'كعب ورقي دافئ مع خيوط تجليد متقطّعة ورقم عدد الصفحات'
+            : 'Warm paper spine with stitched lines & catalog page number',
+      SpineStyle.halfCloth =>
+        isArabic
+            ? 'ثلث علوي بلون الغلاف وثلثان كتّانيان يفصلهما خط نحاسي'
+            : 'Top third in cover hue, lower two-thirds in warm linen',
+    };
+  }
+
+  String get stopScan => isArabic ? 'إيقاف' : 'Stop';
+  String scanningProgressCount(int current, int total) => isArabic
+      ? 'جاري إضافة الكتب... $current من $total'
+      : 'Adding books... $current of $total';
+  String scanCancelledMsg(int added) =>
+      isArabic ? 'تم الإيقاف — أُضيف $added كتاب' : 'Stopped — $added added';
+  String pageShortOf(int current, int total) =>
+      isArabic ? 'ص $current من $total' : 'p. $current of $total';
+
+  String get sortCustom => isArabic ? 'الترتيب الحرّ' : 'Custom order';
+  String get pinBook => isArabic ? 'تثبيت في مكانه' : 'Pin in place';
+  String get unpinBook => isArabic ? 'إلغاء التثبيت' : 'Unpin book';
+  String get bookPinnedLocked => isArabic
+      ? 'الكتاب مثبّت — فكّ التثبيت لتحريكه'
+      : 'Book is pinned — unpin to move it';
+
+  // Settings Hub & .raff Backup
+  String get appThemeLight => isArabic ? 'فاتح' : 'Light';
+  String get appThemeDark => isArabic ? 'داكن' : 'Dark';
+  String get appThemeSystem => isArabic ? 'تلقائي' : 'Auto';
+  String get supportRaff => isArabic ? 'ادعم استمرار رفّ' : 'Support Raff';
+  String get supportRaffDesc => isArabic
+      ? 'رفّ مجاني دائمًا بلا إعلانات. دعمك الهادئ يبقيه مستمرًا ومتطورًا.'
+      : 'Raff is free forever with no ads. Your support keeps it growing.';
+  String get localBackupHubTitle =>
+      isArabic ? 'رفّ — الحفظ المحلي والمزامنة' : 'Raff — Local Backup & Sync';
+  String get localBackupHubSubtitle => isArabic
+      ? 'نسخة .raff مشفّرة بالكامل (Argon2id + XChaCha20)'
+      : 'Encrypted .raff archive (Argon2id + XChaCha20)';
+  String get catAppearance => isArabic ? 'التخصيص والمظهر' : 'Appearance';
+  String get catAppearanceDesc => isArabic
+      ? 'اللغة، اللون المميز، الأغلفة، ونمط كعب الكتاب'
+      : 'Language, accent color, covers, and spine style';
+  String get catReading => isArabic ? 'القراءة والصفحات' : 'Reading & Pages';
+  String get catReadingDesc => isArabic
+      ? 'إضاءة صفحات الكتاب، الاتجاه، التمرير، والتظليل'
+      : 'Book page lighting, direction, scroll, and highlights';
+  String get catStorage => isArabic ? 'المكتبة والتخزين' : 'Library & Storage';
+  String get catStorageDesc => isArabic
+      ? 'مصدر الكتب، المجلد، فلاتر الاستيراد، وذاكرة الأغلفة'
+      : 'Book source, folder, import filters, and cover cache';
+  String get catBackup =>
+      isArabic ? 'النسخ والمزامنة (.raff)' : 'Backup & Sync (.raff)';
+  String get catBackupDesc => isArabic
+      ? 'تصدير واستعادة ملف مشفّر بين أجهزتك'
+      : 'Export & restore an encrypted archive across devices';
+  String get catAbout => isArabic ? 'عن تطبيق رفّ' : 'About Raff';
+  String get catAboutDesc => isArabic
+      ? 'الإصدار، الخصوصية، وروابط المشروع والدعم'
+      : 'Version, privacy, and project links';
+  String get bookPageLighting =>
+      isArabic ? 'إضاءة صفحات الكتاب' : 'Book page lighting';
+  String get bookPageLightingDesc => isArabic
+      ? 'تؤثّر على صفحات الكتاب داخل القارئ فقط'
+      : 'Applies to PDF pages inside the reader only';
+  String get exportBackupTitle =>
+      isArabic ? 'تصدير نسخة احتياطية (.raff)' : 'Export backup (.raff)';
+  String get importBackupTitle =>
+      isArabic ? 'استعادة نسخة احتياطية (.raff)' : 'Restore backup (.raff)';
+  String get passphraseHint =>
+      isArabic ? 'كلمة مرور (اختياري)' : 'Passphrase (optional)';
+  String get passphraseRecommendNote => isArabic
+      ? 'إذا أردت ألّا يفتح أي شخص ملاحظاتك وتظليلاتك، فضع كلمة مرور قوية لحماية مشفّرة كاملة لا تُفتح إلا بها.'
+      : 'For full privacy so nobody can open your notes or highlights, set a strong passphrase.';
+  String get backupSavedSuccess => isArabic
+      ? 'تم حفظ نسخة .raff المشفّرة بنجاح'
+      : 'Encrypted .raff backup saved';
+  String get backupWrongPassword => isArabic
+      ? 'كلمة المرور غير صحيحة أو الملف معدّل'
+      : 'Incorrect passphrase or tampered file';
+  String get backupInvalidFile => isArabic
+      ? 'الملف غير صالح أو ليس نسخة .raff'
+      : 'Invalid file or unsupported .raff archive';
+  String get linkCopied => isArabic ? 'تم نسخ الرابط' : 'Link copied';
+
+  // Read Later & Share
+  String get readLater => isArabic ? 'القراءة لاحقًا' : 'Read later';
+  String get addToReadLater =>
+      isArabic ? 'حفظ للقراءة لاحقًا' : 'Save for later';
+  String get removeFromReadLater =>
+      isArabic ? 'إزالة من القراءة لاحقًا' : 'Remove from read later';
+  String get shareBook => isArabic ? 'مشاركة الكتاب' : 'Share book';
+  String get addedToReadLater =>
+      isArabic ? 'أُضيف إلى القراءة لاحقًا' : 'Added to Read later';
+  String get removedFromReadLater =>
+      isArabic ? 'أُزيل من القراءة لاحقًا' : 'Removed from Read later';
 
   String sortLabel(LibrarySortOrder order) {
     switch (order) {
+      case LibrarySortOrder.custom:
+        return sortCustom;
       case LibrarySortOrder.recentRead:
         return sortRecentRead;
       case LibrarySortOrder.recentlyAdded:

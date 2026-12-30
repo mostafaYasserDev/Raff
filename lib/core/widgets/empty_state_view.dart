@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:raff/core/theme/app_theme.dart';
+import 'package:raff/core/widgets/motion_widgets.dart';
+import 'package:raff/core/widgets/raff_ui.dart';
 
 class EmptyStateView extends StatelessWidget {
   const EmptyStateView({
@@ -23,49 +25,45 @@ class EmptyStateView extends StatelessWidget {
     return Center(
       child: SingleChildScrollView(
         padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 72,
-              height: 72,
-              decoration: BoxDecoration(
-                color: theme.colorScheme.primary.withValues(alpha: 0.1),
-                shape: BoxShape.circle,
-              ),
-              child: Icon(
-                icon,
-                size: 34,
+        child: StaggeredEntrance(
+          offsetY: 14,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SquircleIconBadge(
+                icon: icon,
                 color: theme.colorScheme.primary,
+                size: 74,
+                iconSize: 34,
               ),
-            ),
-            const SizedBox(height: 18),
-            Text(
-              title,
-              textAlign: TextAlign.center,
-              style: theme.textTheme.titleLarge?.copyWith(
-                fontFeatures: AppTheme.swashFeatures,
-              ),
-            ),
-            if (subtitle != null) ...[
-              const SizedBox(height: 8),
+              const SizedBox(height: 18),
               Text(
-                subtitle!,
+                title,
                 textAlign: TextAlign.center,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
+                style: theme.textTheme.titleLarge?.copyWith(
+                  fontFeatures: AppTheme.swashFeatures,
                 ),
               ),
+              if (subtitle != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  subtitle!,
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+              if (primaryAction != null) ...[
+                const SizedBox(height: 22),
+                primaryAction!,
+              ],
+              if (secondaryAction != null) ...[
+                const SizedBox(height: 10),
+                secondaryAction!,
+              ],
             ],
-            if (primaryAction != null) ...[
-              const SizedBox(height: 22),
-              primaryAction!,
-            ],
-            if (secondaryAction != null) ...[
-              const SizedBox(height: 10),
-              secondaryAction!,
-            ],
-          ],
+          ),
         ),
       ),
     );

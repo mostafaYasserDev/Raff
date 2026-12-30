@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:raff/core/theme/app_colors.dart';
+import 'package:raff/core/theme/app_design_tokens.dart';
 import 'package:raff/core/theme/reading_mode.dart';
 
 class AppTheme {
@@ -101,7 +102,7 @@ class AppTheme {
       secondaryContainer: secondary.withValues(alpha: isDark ? 0.24 : 0.12),
       onSecondaryContainer: isDark ? text : secondary,
       error: isDark ? const Color(0xFFEF9A9A) : const Color(0xFFB33A3A),
-      onError: Colors.white,
+      onError: isDark ? const Color(0xFF2B0E0E) : Colors.white,
       surface: surface,
       onSurface: text,
       surfaceContainerLowest: background,
@@ -224,15 +225,11 @@ class AppTheme {
         elevation: 0,
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
-          side: BorderSide(color: border, width: 0.9),
+          borderRadius: BorderRadius.circular(AppDesignTokens.radiusCard),
+          side: BorderSide(color: border.withValues(alpha: 0.72), width: 0.85),
         ),
       ),
-      dividerTheme: DividerThemeData(
-        color: border,
-        thickness: 0.8,
-        space: 1,
-      ),
+      dividerTheme: DividerThemeData(color: border, thickness: 0.8, space: 1),
       navigationBarTheme: NavigationBarThemeData(
         backgroundColor: surface,
         indicatorColor: primary.withValues(alpha: isDark ? 0.24 : 0.13),
@@ -290,15 +287,20 @@ class AppTheme {
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: surfaceAlt,
-        contentPadding:
-            const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 14,
+          vertical: 11,
+        ),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
           borderSide: BorderSide.none,
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: border.withValues(alpha: 0.6), width: 0.8),
+          borderSide: BorderSide(
+            color: border.withValues(alpha: 0.6),
+            width: 0.8,
+          ),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
@@ -319,14 +321,19 @@ class AppTheme {
       bottomSheetTheme: BottomSheetThemeData(
         backgroundColor: surface,
         surfaceTintColor: Colors.transparent,
+        showDragHandle: false,
         shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+          borderRadius: BorderRadius.vertical(
+            top: Radius.circular(AppDesignTokens.radiusSheet),
+          ),
         ),
       ),
       dialogTheme: DialogThemeData(
         backgroundColor: surface,
         surfaceTintColor: Colors.transparent,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppDesignTokens.radiusDialog),
+        ),
       ),
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
@@ -336,7 +343,9 @@ class AppTheme {
           fontSize: 13.5,
           color: Colors.white,
         ),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppDesignTokens.radiusSnack),
+        ),
       ),
     );
   }

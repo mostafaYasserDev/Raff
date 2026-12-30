@@ -1,3 +1,18 @@
+enum AppThemeMode {
+  light,
+  dark,
+  system;
+
+  String get storageKey => name;
+
+  static AppThemeMode fromKey(String? key) {
+    return AppThemeMode.values.firstWhere(
+      (e) => e.name == key,
+      orElse: () => AppThemeMode.light,
+    );
+  }
+}
+
 enum AppThemePalette {
   paper,
   sepia,
@@ -90,7 +105,37 @@ enum BookReadingDirection {
   }
 }
 
+enum SpineStyle {
+  coverColor,
+  linenSeries,
+  frostedWash,
+  classicLeather,
+  sewnArchive,
+  halfCloth;
+
+  static SpineStyle fromKey(String? key) {
+    return SpineStyle.values.firstWhere(
+      (e) => e.name == key,
+      orElse: () => SpineStyle.coverColor,
+    );
+  }
+}
+
+enum LibraryViewMode {
+  grid,
+  list,
+  shelf;
+
+  static LibraryViewMode fromKey(String? key) {
+    return LibraryViewMode.values.firstWhere(
+      (e) => e.name == key,
+      orElse: () => LibraryViewMode.grid,
+    );
+  }
+}
+
 enum LibrarySortOrder {
+  custom,
   recentRead,
   recentlyAdded,
   title,
@@ -99,7 +144,7 @@ enum LibrarySortOrder {
   static LibrarySortOrder fromKey(String? key) {
     return LibrarySortOrder.values.firstWhere(
       (e) => e.name == key,
-      orElse: () => LibrarySortOrder.recentRead,
+      orElse: () => LibrarySortOrder.recentlyAdded,
     );
   }
 }

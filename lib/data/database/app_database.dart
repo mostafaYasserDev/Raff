@@ -28,16 +28,17 @@ class Books extends Table {
   IntColumn get pageCount => integer().withDefault(const Constant(0))();
   IntColumn get lastPage => integer().withDefault(const Constant(1))();
   IntColumn get maxReachedPage => integer().withDefault(const Constant(1))();
-  RealColumn get marginCropPercent =>
-      real().withDefault(const Constant(0.0))();
+  RealColumn get marginCropPercent => real().withDefault(const Constant(0.0))();
   RealColumn get lastZoom => real().withDefault(const Constant(1.0))();
   TextColumn get readingDirection =>
       text().withDefault(const Constant('rtl'))();
-  TextColumn get scrollMode =>
-      text().withDefault(const Constant('vertical'))();
+  TextColumn get scrollMode => text().withDefault(const Constant('vertical'))();
   BoolColumn get isFavorite => boolean().withDefault(const Constant(false))();
-  IntColumn get shelfId =>
-      integer().nullable().references(Shelves, #id, onDelete: KeyAction.setNull)();
+  IntColumn get shelfId => integer().nullable().references(
+    Shelves,
+    #id,
+    onDelete: KeyAction.setNull,
+  )();
   DateTimeColumn get addedAt => dateTime().withDefault(currentDateAndTime)();
   DateTimeColumn get lastReadAt => dateTime().nullable()();
 }
@@ -58,16 +59,18 @@ class Highlights extends Table {
       integer().references(Books, #id, onDelete: KeyAction.cascade)();
   IntColumn get pageNumber => integer()();
   TextColumn get selectedText => text()();
-  TextColumn get colorHex =>
-      text().withDefault(const Constant('#F2D06B'))();
+  TextColumn get colorHex => text().withDefault(const Constant('#F2D06B'))();
   TextColumn get note => text().nullable()();
+
   /// 'text' or 'freehand'
-  TextColumn get highlightType =>
-      text().withDefault(const Constant('text'))();
+  TextColumn get highlightType => text().withDefault(const Constant('text'))();
+
   /// Serialized JSON bounding rects normalized to page coordinates.
   TextColumn get rectsJson => text().nullable()();
+
   /// Serialized JSON strokes for freehand highlights (normalized 0..1 coords).
   TextColumn get strokesJson => text().nullable()();
+
   /// Whether this highlight uses the hand-drawn organic/wobbly edge style.
   BoolColumn get isOrganic => boolean().withDefault(const Constant(false))();
   DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
@@ -82,19 +85,19 @@ class AppDatabase extends _$AppDatabase {
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
-        onUpgrade: (migrator, from, to) async {
-          if (from < 2) {
-            await migrator.addColumn(books, books.maxReachedPage);
-            await migrator.addColumn(books, books.marginCropPercent);
-            await migrator.addColumn(highlights, highlights.highlightType);
-            await migrator.addColumn(highlights, highlights.strokesJson);
-            await migrator.addColumn(highlights, highlights.isOrganic);
-          }
-        },
-        beforeOpen: (details) async {
-          await customStatement('PRAGMA foreign_keys = ON');
-        },
-      );
+    onUpgrade: (migrator, from, to) async {
+      if (from < 2) {
+        await migrator.addColumn(books, books.maxReachedPage);
+        await migrator.addColumn(books, books.marginCropPercent);
+        await migrator.addColumn(highlights, highlights.highlightType);
+        await migrator.addColumn(highlights, highlights.strokesJson);
+        await migrator.addColumn(highlights, highlights.isOrganic);
+      }
+    },
+    beforeOpen: (details) async {
+      await customStatement('PRAGMA foreign_keys = ON');
+    },
+  );
 }
 
 LazyDatabase _openConnection() {

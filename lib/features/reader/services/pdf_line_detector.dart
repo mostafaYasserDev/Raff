@@ -107,7 +107,7 @@ class PdfLineDetector {
       final cyDist = (cur.center.dy - prev.center.dy).abs();
       final canFuseHeight =
           (max(prev.bottom, cur.bottom) - min(prev.top, cur.top)) <=
-              refLineH * 2.05;
+          refLineH * 2.05;
 
       if (canFuseHeight &&
           (vOverlap >= minBandH * 0.28 || cyDist <= refLineH * 0.72)) {
@@ -156,7 +156,7 @@ class PdfLineDetector {
   /// Detects horizontal text lines AND visual word boxes from a raster page
   /// using Otsu thresholding + horizontal/vertical ink projection profiles.
   static ({List<Rect> lines, List<List<Rect>> wordsPerLine})
-      detectLinesAndWordsFromRasterOtsu({
+  detectLinesAndWordsFromRasterOtsu({
     required Uint8List grayscale,
     required int imageWidth,
     required int imageHeight,
@@ -347,7 +347,7 @@ class PdfLineDetector {
   /// Strict outlier-safe line & word detection from PDF text/OCR `charRects`.
   /// Returns `null` when the text layer is corrupted OR merely a watermark.
   static ({List<Rect> lines, List<List<Rect>> wordsPerLine})?
-      detectLinesAndWordsFromTextLayer({
+  detectLinesAndWordsFromTextLayer({
     required String fullText,
     required List<PdfRect> charRects,
     required double pageWidth,
@@ -389,7 +389,8 @@ class PdfLineDetector {
 
     final maxGlyphH = medianH * 2.15;
     final cleanGlyphs = rawGlyphs.where((g) => g.height <= maxGlyphH).toList();
-    if (cleanGlyphs.length < rawGlyphs.length * 0.65 || cleanGlyphs.length < 4) {
+    if (cleanGlyphs.length < rawGlyphs.length * 0.65 ||
+        cleanGlyphs.length < 4) {
       return null;
     }
 
@@ -453,7 +454,9 @@ class PdfLineDetector {
       );
       final lineGlyphs = cleanGlyphs
           .where(
-            (g) => g.center.dy >= fLine.top - padY && g.center.dy <= fLine.bottom + padY,
+            (g) =>
+                g.center.dy >= fLine.top - padY &&
+                g.center.dy <= fLine.bottom + padY,
           )
           .toList();
       finalLines.add(padded);
@@ -493,8 +496,7 @@ class PdfLineDetector {
       try {
         final pageText = await page.loadText();
         if (pageText != null && pageText.fullText.trim().isNotEmpty) {
-          final visibleChars = pageText.fullText
-              .codeUnits
+          final visibleChars = pageText.fullText.codeUnits
               .where((c) => c > 0x20 && c != 0x200E && c != 0x200F)
               .length;
           final res = detectLinesAndWordsFromTextLayer(
@@ -546,8 +548,10 @@ class PdfLineDetector {
             final a = pixels[o + 3];
             gray[i] = a < 20
                 ? 255
-                : ((pixels[o + 2] * 77 + pixels[o + 1] * 150 + pixels[o] * 29) >>
-                    8);
+                : ((pixels[o + 2] * 77 +
+                          pixels[o + 1] * 150 +
+                          pixels[o] * 29) >>
+                      8);
           }
 
           var res = detectLinesAndWordsFromRasterOtsu(
@@ -562,7 +566,10 @@ class PdfLineDetector {
               (i) => gray[(i * count ~/ min(2000, count)).clamp(0, count - 1)],
             )..sort();
             final paperLum =
-                sample[(sample.length * 0.80).floor().clamp(0, sample.length - 1)];
+                sample[(sample.length * 0.80).floor().clamp(
+                  0,
+                  sample.length - 1,
+                )];
             final retry = detectLinesAndWordsFromRasterOtsu(
               grayscale: gray,
               imageWidth: rendered.width,

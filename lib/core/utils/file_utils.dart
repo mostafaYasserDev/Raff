@@ -18,11 +18,7 @@ class FileUtils {
         await raf.setPosition(length - chunkSize);
         tail = await raf.read(chunkSize);
       }
-      final combined = <int>[
-        ...length.toString().codeUnits,
-        ...head,
-        ...tail,
-      ];
+      final combined = <int>[...length.toString().codeUnits, ...head, ...tail];
       return sha256.convert(combined).toString();
     } finally {
       await raf.close();

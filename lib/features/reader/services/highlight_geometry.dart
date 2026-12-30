@@ -56,7 +56,8 @@ class HighlightGeometry {
         final dist = (rect.center.dy - avgCy).abs();
         final overlap = min(bandMaxB, rect.bottom) - max(bandMinT, rect.top);
         // Generous tolerance so Arabic diacritics & descenders attach to their line!
-        if (dist <= bandH * 0.72 || overlap >= -refLineH * 0.15 && dist <= refLineH * 0.95) {
+        if (dist <= bandH * 0.72 ||
+            overlap >= -refLineH * 0.15 && dist <= refLineH * 0.95) {
           band.add(rect);
           placed = true;
           break;
@@ -227,8 +228,12 @@ class HighlightGeometry {
       carryB = (carryB * 0.35) + (rng.nextDouble() - 0.5) * ampY * 1.45;
       final thicknessPulse = (rng.nextDouble() - 0.5) * ampY * 0.45;
 
-      final topX = xs[i] + (i == 0 ? slantL * 0.45 : (i == xs.length - 1 ? slantR * 0.45 : 0));
-      final botX = xs[i] - (i == 0 ? slantL * 0.45 : (i == xs.length - 1 ? slantR * 0.45 : 0));
+      final topX =
+          xs[i] +
+          (i == 0 ? slantL * 0.45 : (i == xs.length - 1 ? slantR * 0.45 : 0));
+      final botX =
+          xs[i] -
+          (i == 0 ? slantL * 0.45 : (i == xs.length - 1 ? slantR * 0.45 : 0));
 
       topPts.add(Offset(topX, rect.top + drift + carryT));
       botPts.add(Offset(botX, rect.bottom + drift + carryB + thicknessPulse));
@@ -266,7 +271,8 @@ class HighlightGeometry {
 
     // Left chisel-tip closing edge
     path.quadraticBezierTo(
-      (botPts.first.dx + topPts.first.dx) * 0.5 + (rng.nextDouble() - 0.5) * 3.0,
+      (botPts.first.dx + topPts.first.dx) * 0.5 +
+          (rng.nextDouble() - 0.5) * 3.0,
       (botPts.first.dy + topPts.first.dy) * 0.5,
       topPts.first.dx,
       topPts.first.dy,

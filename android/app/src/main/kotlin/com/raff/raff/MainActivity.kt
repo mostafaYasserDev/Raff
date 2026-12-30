@@ -11,6 +11,7 @@ import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
     private val channelName = "com.raff.reader/focus"
+    private var previousInterruptionFilter: Int? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -38,14 +39,25 @@ class MainActivity : FlutterActivity() {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
                             nm.isNotificationPolicyAccessGranted
                         ) {
-                            nm.setInterruptionFilter(
-                                if (enabled) {
-                                    NotificationManager.INTERRUPTION_FILTER_PRIORITY
-                                } else {
-                                    NotificationManager.INTERRUPTION_FILTER_ALL
+                            if (enabled) {
+                                // Capture user's existing filter so we restore it faithfully
+                                if (previousInterruptionFilter == null) {
+                                    previousInterruptionFilter = nm.currentInterruptionFilter
                                 }
-                            )
-                            result.success(true)
+                                nm.setInterruptionFilter(
+                                    NotificationManager.INTERRUPTION_FILTER_PRIORITY
+                                )
+                                result.success(true)
+                            } else {
+                                val restoreFilter = previousInterruptionFilter
+                                previousInterruptionFilter = null
+                                if (restoreFilter != null) {
+                                    nm.setInterruptionFilter(restoreFilter)
+                                    result.success(true)
+                                } else {
+                                    result.success(false)
+                                }
+                            }
                         } else {
                             result.success(false)
                         }

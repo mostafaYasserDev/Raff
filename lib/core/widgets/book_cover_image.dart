@@ -1,10 +1,12 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:raff/core/theme/app_colors.dart';
 import 'package:raff/core/theme/app_theme.dart';
+import 'package:raff/data/repositories/settings_repository.dart';
 
-class BookCoverImage extends StatelessWidget {
+class BookCoverImage extends ConsumerWidget {
   const BookCoverImage({
     super.key,
     required this.title,
@@ -20,32 +22,31 @@ class BookCoverImage extends StatelessWidget {
 
   Color _fallbackColor(String seed, Brightness brightness) {
     const lightPalette = [
-      Color(0xFF8B5E3C),
-      Color(0xFF2C4A6E),
-      Color(0xFF5A6B5C),
-      Color(0xFF7A5550),
-      Color(0xFF4D5E73),
-      Color(0xFF6B5E4B),
+      Color(0xFF7B4F32),
+      Color(0xFF1E344D),
+      Color(0xFF4F6F5F),
+      Color(0xFF9F6850),
+      Color(0xFF4D647A),
+      Color(0xFF393734),
     ];
     final hash = seed.codeUnits.fold<int>(0, (acc, e) => acc + e);
     final base = lightPalette[hash % lightPalette.length];
-    return brightness == Brightness.dark
-        ? base.withValues(alpha: 0.72)
-        : base;
+    return brightness == Brightness.dark ? base.withValues(alpha: 0.78) : base;
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final brightness = Theme.of(context).brightness;
-    final hasFile = coverPath != null &&
-        coverPath!.isNotEmpty &&
-        File(coverPath!).existsSync();
+    final showCovers = ref.watch(
+      settingsProvider.select((s) => s.showBookCovers),
+    );
+    final hasPath = showCovers && coverPath != null && coverPath!.isNotEmpty;
 
     return ClipRRect(
       borderRadius: BorderRadius.circular(borderRadius),
       child: AspectRatio(
         aspectRatio: 0.69,
-        child: hasFile
+        child: hasPath
             ? Stack(
                 fit: StackFit.expand,
                 children: [
@@ -56,7 +57,7 @@ class BookCoverImage extends StatelessWidget {
                     filterQuality: FilterQuality.low,
                     errorBuilder: (_, _, _) => _buildFallback(brightness),
                   ),
-                  if (showSpine) _buildSpineOverlay(),
+                  if (showSpine) _buildSpineOverlay(context),
                 ],
               )
             : _buildFallback(brightness),
@@ -64,9 +65,9 @@ class BookCoverImage extends StatelessWidget {
     );
   }
 
-  Widget _buildSpineOverlay() {
-    return Positioned.directional(
-      textDirection: TextDirection.rtl,
+  Widget _buildSpineOverlay(BuildContext context) {
+    final isRtl = Directionality.of(context) == TextDirection.rtl;
+    return PositionedDirectional(
       top: 0,
       bottom: 0,
       start: 0,
@@ -74,10 +75,9 @@ class BookCoverImage extends StatelessWidget {
       child: DecoratedBox(
         decoration: BoxDecoration(
           gradient: LinearGradient(
-            colors: [
-              Colors.black.withValues(alpha: 0.16),
-              Colors.transparent,
-            ],
+            begin: isRtl ? Alignment.centerRight : Alignment.centerLeft,
+            end: isRtl ? Alignment.centerLeft : Alignment.centerRight,
+            colors: [Colors.black.withValues(alpha: 0.16), Colors.transparent],
           ),
         ),
       ),
@@ -103,7 +103,7 @@ class BookCoverImage extends StatelessWidget {
             left: 0,
             child: Container(
               height: 1,
-              color: Colors.white.withValues(alpha: 0.22),
+              color: Colors.white.withValues(alpha: 0.24),
             ),
           ),
           Positioned(
@@ -112,7 +112,7 @@ class BookCoverImage extends StatelessWidget {
             left: 0,
             child: Container(
               height: 1,
-              color: Colors.white.withValues(alpha: 0.22),
+              color: Colors.white.withValues(alpha: 0.24),
             ),
           ),
           Center(

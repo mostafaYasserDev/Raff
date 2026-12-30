@@ -11,12 +11,12 @@ import 'package:raff/core/l10n/app_strings.dart';
 import 'package:raff/core/theme/app_colors.dart';
 import 'package:raff/core/theme/app_theme.dart';
 import 'package:raff/core/theme/reading_mode.dart';
+import 'package:raff/core/widgets/raff_ui.dart';
 import 'package:raff/data/database/app_database.dart';
 import 'package:raff/data/repositories/library_repository.dart';
 import 'package:raff/data/repositories/settings_repository.dart';
 import 'package:raff/features/reader/presentation/widgets/book_navigation_sheet.dart';
 import 'package:raff/features/reader/presentation/widgets/color_wheel_dialog.dart';
-import 'package:raff/features/reader/services/focus_mode_service.dart';
 import 'package:raff/features/reader/services/highlight_geometry.dart';
 import 'package:raff/features/reader/services/pdf_line_detector.dart';
 import 'package:raff/features/reader/services/smart_highlight_snapper.dart';
@@ -40,8 +40,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
   final PdfViewerController _pdfController = PdfViewerController();
   late final PdfTextSearcher _textSearcher = PdfTextSearcher(_pdfController);
 
+  final GlobalKey _navButtonKey = GlobalKey();
   bool _barsVisible = true;
-  bool _focusMode = false;
   bool _initialized = false;
   bool _allowPop = false;
   int _initialPage = 1;
@@ -75,7 +75,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
 
   // Unified pen highlighter state (Auto-Snap default, Freehand checkbox optional)
   bool _freehandMode = false; // true when the pen toolbar is open
-  bool _penScrollPaused = false; // lets user scroll freely while keeping pen bar open
+  bool _penScrollPaused =
+      false; // lets user scroll freely while keeping pen bar open
   bool _isFreehandChecked = false; // Checkbox default: FALSE = smart auto-snap!
   String _freehandColorHex = AppColors.highlightColors.first.hex;
   final List<Offset> _activeStrokeGlobal = [];
@@ -94,6 +95,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
   List<Rect> _livePreviewNormRects = const [];
   Future<void>? _lineCacheJob;
 
+  bool _isHandlingExit = false;
   Timer? _progressDebounce;
   bool _showSearchBar = false;
   final TextEditingController _searchController = TextEditingController();
@@ -134,7 +136,6 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     _textSearcher.dispose();
     _searchController.dispose();
     _readerFocusNode.dispose();
-    FocusModeService.exitFocusMode();
     WakelockPlus.disable().catchError((_) {});
     super.dispose();
   }
@@ -144,13 +145,15 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     _initialized = true;
     _scrollMode = BookScrollMode.fromKey(book.scrollMode);
     _readingDirection = BookReadingDirection.fromKey(book.readingDirection);
-    _marginCropPercent = book.marginCropPercent.clamp(0.0, 0.30);
-    _maxReachedPage =
-        book.maxReachedPage > book.lastPage ? book.maxReachedPage : book.lastPage;
-    _initialPage = (widget.initialPageOverride ?? book.lastPage).clamp(
-      1,
-      book.pageCount > 0 ? book.pageCount : 1,
-    );
+    _marginCropPercent = book.marginCropPercent.clamp(0.0, 0.28);
+    _maxReachedPage = book.maxReachedPage > book.lastPage
+        ? book.maxReachedPage
+        : book.lastPage;
+    final rawTarget = widget.initialPageOverride ?? book.lastPage;
+    // Preserve lastPage when pageCount == 0 (metadata not indexed yet!)
+    _initialPage = book.pageCount > 0
+        ? rawTarget.clamp(1, book.pageCount)
+        : (rawTarget < 1 ? 1 : rawTarget);
     _currentPage = _initialPage;
     if (_currentPage > _maxReachedPage) {
       _maxReachedPage = _currentPage;
@@ -159,96 +162,105 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
   }
 
   void _scheduleProgressSave(int page, int total) {
+    final capturedMax = _maxReachedPage;
     _progressDebounce?.cancel();
     _progressDebounce = Timer(const Duration(milliseconds: 600), () {
-      ref.read(libraryRepositoryProvider).updateProgress(
+      if (!mounted) return;
+      ref
+          .read(libraryRepositoryProvider)
+          .updateProgress(
             bookId: widget.bookId,
             lastPage: page,
             pageCount: total,
-            maxReachedPage: _maxReachedPage,
+            maxReachedPage: capturedMax,
           );
     });
   }
 
   Future<void> _handleExitRequest() async {
-    // Only prompt when reader went backwards by 3+ pages from max reached
-    if (_currentPage <= _maxReachedPage - 3 && _maxReachedPage > 1) {
-    final s = AppStrings.of(context);
-      final choice = await showDialog<String>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: Text(s.maxPageDialogTitle),
-          content: Text(s.maxPageDialogBody(_maxReachedPage, _currentPage)),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, 'cancel'),
-              child: Text(s.cancel),
-            ),
-            OutlinedButton(
-              onPressed: () => Navigator.pop(ctx, 'current'),
-              child: Text(s.saveCurrentPage(_currentPage)),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, 'max'),
-              child: Text(s.saveMaxPage(_maxReachedPage)),
-            ),
-          ],
-        ),
-      );
-      if (choice == null || choice == 'cancel') return;
-
-      final targetPage = choice == 'max' ? _maxReachedPage : _currentPage;
-      final nextMax = choice == 'max' ? _maxReachedPage : _currentPage;
-      await ref.read(libraryRepositoryProvider).updateProgress(
-            bookId: widget.bookId,
-            lastPage: targetPage,
-            pageCount: _totalPages,
-            maxReachedPage: nextMax,
-          );
-    } else {
-      await ref.read(libraryRepositoryProvider).updateProgress(
-            bookId: widget.bookId,
-            lastPage: _currentPage,
-            pageCount: _totalPages,
-            maxReachedPage: _maxReachedPage,
-          );
-    }
-
-    if (!mounted) return;
-    setState(() => _allowPop = true);
-    Navigator.of(context).pop();
-  }
-
-  Future<void> _toggleFocusMode() async {
-    final next = !_focusMode;
-    setState(() {
-      _focusMode = next;
-      if (next) {
-        _barsVisible = false;
-        _showSearchBar = false;
-        _freehandMode = false;
-      } else {
-        _barsVisible = true;
-      }
-    });
-    if (next) {
-      await FocusModeService.enterFocusMode(
-        enableDnd: ref.read(settingsProvider).focusDndEnabled,
-      );
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            duration: const Duration(seconds: 2),
-            content: Text(
-              AppStrings.of(context).isArabic
-                  ? 'وضع التركيز مفعّل — اضغط على زر الخروج في الأسفل أو Escape للعودة'
-                  : 'Focus mode enabled — tap the exit button below or press Escape',
+    if (_isHandlingExit) return;
+    _isHandlingExit = true;
+    _progressDebounce?.cancel();
+    try {
+      // Only prompt when reader went backwards by 3+ pages from max reached
+      if (_currentPage <= _maxReachedPage - 3 && _maxReachedPage > 1) {
+        final s = AppStrings.of(context);
+        final choice = await showAnchoredPopover<String>(
+          context: context,
+          minWidth: 268,
+          maxWidth: 312,
+          builder: (ctx) => Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  s.maxPageDialogTitle,
+                  style: Theme.of(context).textTheme.titleSmall
+                      ?.copyWith(fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  s.maxPageDialogBody(_maxReachedPage, _currentPage),
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+                const SizedBox(height: 14),
+                SoftActionButton(
+                  label: s.saveMaxPage(_maxReachedPage),
+                  filled: true,
+                  expand: true,
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  onPressed: () => Navigator.pop(ctx, 'max'),
+                ),
+                const SizedBox(height: 7),
+                SoftActionButton(
+                  label: s.saveCurrentPage(_currentPage),
+                  tone: SoftButtonTone.secondary,
+                  expand: true,
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  onPressed: () => Navigator.pop(ctx, 'current'),
+                ),
+                const SizedBox(height: 7),
+                SoftActionButton(
+                  label: s.cancel,
+                  tone: SoftButtonTone.neutral,
+                  expand: true,
+                  padding: const EdgeInsets.symmetric(vertical: 9),
+                  onPressed: () => Navigator.pop(ctx, 'cancel'),
+                ),
+              ],
             ),
           ),
         );
+        if (choice == null || choice == 'cancel') return;
+
+        final targetPage = choice == 'max' ? _maxReachedPage : _currentPage;
+        final nextMax = choice == 'max' ? _maxReachedPage : _currentPage;
+        await ref
+            .read(libraryRepositoryProvider)
+            .updateProgress(
+              bookId: widget.bookId,
+              lastPage: targetPage,
+              pageCount: _totalPages,
+              maxReachedPage: nextMax,
+            );
+      } else {
+        await ref
+            .read(libraryRepositoryProvider)
+            .updateProgress(
+              bookId: widget.bookId,
+              lastPage: _currentPage,
+              pageCount: _totalPages,
+              maxReachedPage: _maxReachedPage,
+            );
       }
-    } else {
-      await FocusModeService.exitFocusMode();
+
+      if (!mounted) return;
+      setState(() => _allowPop = true);
+      Navigator.of(context).pop();
+    } finally {
+      _isHandlingExit = false;
     }
   }
 
@@ -258,17 +270,49 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
         return null;
       case ReadingLightingMode.sepia:
         return const ColorFilter.matrix([
-          0.96, 0.0, 0.0, 0.0, 0.0,
-          0.0, 0.91, 0.0, 0.0, 0.0,
-          0.0, 0.0, 0.78, 0.0, 0.0,
-          0.0, 0.0, 0.0, 1.0, 0.0,
+          0.96,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.91,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.78,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          0.0,
         ]);
       case ReadingLightingMode.dark:
         return const ColorFilter.matrix([
-          -0.88, 0.0, 0.0, 0.0, 234.0,
-          0.0, -0.88, 0.0, 0.0, 230.0,
-          0.0, 0.0, -0.88, 0.0, 223.0,
-          0.0, 0.0, 0.0, 1.0, 0.0,
+          -0.88,
+          0.0,
+          0.0,
+          0.0,
+          234.0,
+          0.0,
+          -0.88,
+          0.0,
+          0.0,
+          230.0,
+          0.0,
+          0.0,
+          -0.88,
+          0.0,
+          223.0,
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          0.0,
         ]);
     }
   }
@@ -316,8 +360,10 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     if (_isCurrentPageBookmarked && !askNote) {
       await repo.deleteBookmarkByBookAndPage(widget.bookId, _currentPage);
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(s.bookmarkRemoved)),
+      appSnack(
+        context,
+        s.bookmarkRemoved,
+        duration: const Duration(seconds: 2),
       );
       return;
     }
@@ -325,28 +371,55 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     String? note;
     if (askNote) {
       final controller = TextEditingController();
-      final result = await showDialog<String>(
+      final result = await showAnchoredPopover<String>(
         context: context,
-        builder: (ctx) => AlertDialog(
-          title: Text(s.addBookmarkNote),
-          content: TextField(
-            controller: controller,
-            autofocus: true,
-            maxLines: 3,
-            decoration: InputDecoration(hintText: s.noteHint),
+        minWidth: 264,
+        maxWidth: 306,
+        builder: (ctx) => Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                s.addBookmarkNote,
+                style: Theme.of(context).textTheme.titleSmall
+                    ?.copyWith(fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: controller,
+                autofocus: true,
+                maxLines: 3,
+                decoration: InputDecoration(hintText: s.noteHint),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: SoftActionButton(
+                      label: s.cancel,
+                      tone: SoftButtonTone.neutral,
+                      padding: const EdgeInsets.symmetric(vertical: 9),
+                      onPressed: () => Navigator.pop(ctx),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: SoftActionButton(
+                      label: s.save,
+                      filled: true,
+                      padding: const EdgeInsets.symmetric(vertical: 9),
+                      onPressed: () => Navigator.pop(ctx, controller.text),
+                    ),
+                  ),
+                ],
+              ),
+            ],
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: Text(s.cancel),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, controller.text),
-              child: Text(s.save),
-            ),
-          ],
         ),
       );
+      controller.dispose();
       if (result == null) return;
       note = result;
     }
@@ -357,9 +430,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
       note: note,
     );
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(s.bookmarkAdded)),
-    );
+    appSnack(context, s.bookmarkAdded, duration: const Duration(seconds: 2));
   }
 
   void _clearTempSelection() {
@@ -381,7 +452,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
         cached.charRects.isEmpty) {
       return '';
     }
-    final pdfPage = _pdfController.document.pages[pageNumber - 1];
+    final pages = _pdfController.document.pages;
+    if (pageNumber < 1 || pageNumber > pages.length) return '';
+    final pdfPage = pages[pageNumber - 1];
     if (pdfPage.width <= 0 || pdfPage.height <= 0) return '';
     final buf = StringBuffer();
     final fullText = cached.text!;
@@ -467,51 +540,84 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
 
     final s = AppStrings.of(context);
     final settings = ref.read(settingsProvider);
-    final label = _tempSelText.isNotEmpty ? _tempSelText : s.autoSnapHighlightLabel;
+    final label = _tempSelText.isNotEmpty
+        ? _tempSelText
+        : s.autoSnapHighlightLabel;
 
     String? note;
     if (askNote && mounted) {
       final controller = TextEditingController();
-      note = await showDialog<String>(
+      note = await showAnchoredPopover<String>(
         context: context,
-        builder: (ctx) => AlertDialog(
-          title: Text(s.addHighlight),
-          content: Column(
+        minWidth: 268,
+        maxWidth: 312,
+        builder: (ctx) => Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
             mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              Text(
+                s.addHighlight,
+                style: Theme.of(context).textTheme.titleSmall
+                    ?.copyWith(fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 8),
               Container(
-                padding: const EdgeInsets.all(8),
+                padding: const EdgeInsets.all(9),
                 decoration: BoxDecoration(
-                  color: AppColors.fromHex(colorHex).withValues(alpha: 0.28),
-                  borderRadius: BorderRadius.circular(8),
+                  color: AppColors.fromHex(colorHex).withValues(alpha: 0.25),
+                  borderRadius: BorderRadius.circular(9),
+                  border: BorderDirectional(
+                    start: BorderSide(
+                      color: AppColors.fromHex(colorHex),
+                      width: 3,
+                    ),
+                  ),
                 ),
                 child: Text(
                   label,
-                  maxLines: 4,
+                  maxLines: 3,
                   overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: Theme.of(context).colorScheme.onSurface,
+                  ),
                 ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 10),
               TextField(
                 controller: controller,
+                autofocus: true,
                 maxLines: 2,
                 decoration: InputDecoration(hintText: s.noteHint),
               ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: SoftActionButton(
+                      label: s.cancel,
+                      tone: SoftButtonTone.neutral,
+                      padding: const EdgeInsets.symmetric(vertical: 9),
+                      onPressed: () => Navigator.pop(ctx),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: SoftActionButton(
+                      label: s.save,
+                      filled: true,
+                      padding: const EdgeInsets.symmetric(vertical: 9),
+                      onPressed: () => Navigator.pop(ctx, controller.text),
+                    ),
+                  ),
+                ],
+              ),
             ],
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: Text(s.cancel),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, controller.text),
-              child: Text(s.save),
-            ),
-          ],
         ),
       );
+      controller.dispose();
       if (note == null) return;
     }
 
@@ -527,7 +633,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
         )
         .toList();
 
-    final id = await ref.read(libraryRepositoryProvider).addHighlight(
+    final id = await ref
+        .read(libraryRepositoryProvider)
+        .addHighlight(
           bookId: widget.bookId,
           pageNumber: pageNumber,
           selectedText: label,
@@ -538,21 +646,23 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
           isOrganic: settings.organicHighlightsEnabled,
         );
     _sessionFreehandIds.add(id);
-    await ref.read(settingsProvider.notifier).setLastHighlightColorHex(colorHex);
+    await ref
+        .read(settingsProvider.notifier)
+        .setLastHighlightColorHex(colorHex);
 
     if (!mounted) return;
     _clearTempSelection();
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(s.highlightSaved)),
-    );
+    appSnack(context, s.highlightSaved, duration: const Duration(seconds: 2));
   }
 
   Future<void> _copyTempSelection() async {
     if (!_tempSelHasRealText || _tempSelText.trim().isEmpty) return;
     await Clipboard.setData(ClipboardData(text: _tempSelText));
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(AppStrings.of(context).textCopied)),
+    appSnack(
+      context,
+      AppStrings.of(context).textCopied,
+      duration: const Duration(seconds: 2),
     );
   }
 
@@ -662,12 +772,17 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
 
     final hitLines = hitIndices.map((i) => lines[i]).toList();
     final hitWords = hitIndices
-        .map((i) => i < _cachedWordsPerLine.length ? _cachedWordsPerLine[i] : const <Rect>[])
+        .map(
+          (i) => i < _cachedWordsPerLine.length
+              ? _cachedWordsPerLine[i]
+              : const <Rect>[],
+        )
         .toList();
 
     final minLeft = hitLines.map((e) => e.left).reduce((a, b) => a < b ? a : b);
-    final maxRight =
-        hitLines.map((e) => e.right).reduce((a, b) => a > b ? a : b);
+    final maxRight = hitLines
+        .map((e) => e.right)
+        .reduce((a, b) => a > b ? a : b);
 
     return SmartHighlightSnapper.applyReadingOrderMultiLine(
       lines: hitLines,
@@ -756,18 +871,19 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     if (_isFreehandChecked) {
       // Save exact hand-drawn freehand stroke
       final points = _activeStrokeGlobal
-          .map((pt) => {
-                'x': ((pt.dx - pageRect.left) / pageRect.width).clamp(0.0, 1.0),
-                'y': ((pt.dy - pageRect.top) / pageRect.height).clamp(0.0, 1.0),
-              })
+          .map(
+            (pt) => {
+              'x': ((pt.dx - pageRect.left) / pageRect.width).clamp(0.0, 1.0),
+              'y': ((pt.dy - pageRect.top) / pageRect.height).clamp(0.0, 1.0),
+            },
+          )
           .toList();
 
-      final payload = jsonEncode({
-        'w': 0.032,
-        'p': points,
-      });
+      final payload = jsonEncode({'w': 0.032, 'p': points});
 
-      final id = await ref.read(libraryRepositoryProvider).addHighlight(
+      final id = await ref
+          .read(libraryRepositoryProvider)
+          .addHighlight(
             bookId: widget.bookId,
             pageNumber: pageNumber,
             selectedText: s.freehandLabel,
@@ -799,9 +915,11 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
               pageRect.height > 0) {
             final pdfPage = _pdfController.document.pages[pageNumber - 1];
             final buf = StringBuffer();
-            for (int i = 0;
-                i < _cachedCharRects.length && i < _cachedPageText!.length;
-                i++) {
+            for (
+              int i = 0;
+              i < _cachedCharRects.length && i < _cachedPageText!.length;
+              i++
+            ) {
               final cr = _cachedCharRects[i];
               final cx = (cr.left + cr.right) * 0.5 / pdfPage.width;
               final cy = 1.0 - ((cr.top + cr.bottom) * 0.5 / pdfPage.height);
@@ -842,14 +960,18 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                   },
                 )
                 .toList();
-            final id = await ref.read(libraryRepositoryProvider).addHighlight(
+            final id = await ref
+                .read(libraryRepositoryProvider)
+                .addHighlight(
                   bookId: widget.bookId,
                   pageNumber: pageNumber,
                   selectedText: label,
                   colorHex: _freehandColorHex,
                   highlightType: 'text',
                   rectsJson: jsonEncode(encoded),
-                  isOrganic: ref.read(settingsProvider).organicHighlightsEnabled,
+                  isOrganic: ref
+                      .read(settingsProvider)
+                      .organicHighlightsEnabled,
                 );
             _sessionFreehandIds.add(id);
           }
@@ -876,13 +998,20 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
   /// and freehand highlighter strokes unfiltered on top of the PDF page.
   void _paintHighlights(Canvas canvas, Rect pageRect, PdfPage page) {
     final settings = ref.read(settingsProvider);
-    final matches = _bookHighlights.where((h) => h.pageNumber == page.pageNumber);
+    final matches = _bookHighlights.where(
+      (h) => h.pageNumber == page.pageNumber,
+    );
     for (final h in matches) {
       final baseColor = AppColors.fromHex(h.colorHex);
       if (h.highlightType == 'freehand' && h.strokesJson != null) {
-        final path = HighlightGeometry.decodeStrokePath(h.strokesJson!, pageRect);
-        final strokeW =
-            HighlightGeometry.decodeStrokeWidth(h.strokesJson!, pageRect);
+        final path = HighlightGeometry.decodeStrokePath(
+          h.strokesJson!,
+          pageRect,
+        );
+        final strokeW = HighlightGeometry.decodeStrokeWidth(
+          h.strokesJson!,
+          pageRect,
+        );
         final paint = Paint()
           ..color = baseColor.withValues(alpha: 0.34)
           ..style = PaintingStyle.stroke
@@ -891,7 +1020,10 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
           ..strokeJoin = StrokeJoin.round;
         canvas.drawPath(path, paint);
       } else if (h.rectsJson != null) {
-        final rects = HighlightGeometry.decodeToCanvasRects(h.rectsJson!, pageRect);
+        final rects = HighlightGeometry.decodeToCanvasRects(
+          h.rectsJson!,
+          pageRect,
+        );
         final useOrganic = h.isOrganic || settings.organicHighlightsEnabled;
         // Draw ALL lines of a single highlight inside ONE unified Path (nonZero)
         // so overlapping edges NEVER compound into darker double-layer seams!
@@ -976,9 +1108,11 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
           final path = Path();
           for (int i = 0; i < _activeStrokeGlobal.length; i++) {
             final pt = _activeStrokeGlobal[i];
-            final x = pageRect.left +
+            final x =
+                pageRect.left +
                 ((pt.dx - docRect.left) / docRect.width) * pageRect.width;
-            final y = pageRect.top +
+            final y =
+                pageRect.top +
                 ((pt.dy - docRect.top) / docRect.height) * pageRect.height;
             if (i == 0) {
               path.moveTo(x, y);
@@ -987,8 +1121,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
             }
           }
           final paint = Paint()
-            ..color =
-                AppColors.fromHex(_freehandColorHex).withValues(alpha: 0.38)
+            ..color = AppColors.fromHex(_freehandColorHex)
+                .withValues(alpha: 0.38)
             ..style = PaintingStyle.stroke
             ..strokeWidth = (0.032 * pageRect.width).clamp(8.0, 44.0)
             ..strokeCap = StrokeCap.round
@@ -1030,14 +1164,14 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
   }
 
   void _openBookNavigationSheet({int initialTab = 0}) {
-    showModalBottomSheet<void>(
+    showAnchoredPopover<void>(
       context: context,
-      showDragHandle: true,
-      isScrollControlled: true,
+      anchorContext: _navButtonKey.currentContext,
+      minWidth: 300,
+      maxWidth: 368,
       builder: (_) => BookNavigationSheet(
+        bookId: widget.bookId,
         outline: _outline ?? const [],
-        bookmarks: _bookBookmarks,
-        highlights: _bookHighlights,
         totalPages: _totalPages,
         initialTabIndex: initialTab,
         onJumpToPage: (page) {
@@ -1046,218 +1180,339 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
         onJumpToDest: (dest) {
           _pdfController.goToDest(dest);
         },
-        onDeleteBookmark: (id) {
-          ref.read(libraryRepositoryProvider).deleteBookmark(id);
-        },
-        onDeleteHighlight: (id) {
-          ref.read(libraryRepositoryProvider).deleteHighlight(id);
-        },
       ),
     );
   }
 
   void _showReadingSettingsSheet() {
     final s = AppStrings.of(context);
-    final settings = ref.read(settingsProvider);
-    showModalBottomSheet<void>(
+    showRaffBottomSheet<void>(
       context: context,
-      showDragHandle: true,
-      isScrollControlled: true,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSheetState) {
           final currentSettings = ref.read(settingsProvider);
+          final theme = Theme.of(context);
           return SafeArea(
             child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(18, 4, 18, 22),
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 22),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text(
-                    s.readingSettings,
-                    style: Theme.of(context).textTheme.titleLarge,
-                  ),
-                  const SizedBox(height: 14),
-                  Text(s.lightingMode, style: Theme.of(context).textTheme.titleSmall),
-                  const SizedBox(height: 8),
-                  SegmentedButton<ReadingLightingMode>(
-                    showSelectedIcon: false,
-                    segments: [
-                      ButtonSegment(
-                        value: ReadingLightingMode.light,
-                        label: Text(s.modeLight),
-                      ),
-                      ButtonSegment(
-                        value: ReadingLightingMode.sepia,
-                        label: Text(s.modeSepia),
-                      ),
-                      ButtonSegment(
-                        value: ReadingLightingMode.dark,
-                        label: Text(s.modeDark),
-                      ),
-                    ],
-                    selected: {_lightingMode},
-                    onSelectionChanged: (sel) {
-                      setState(() => _lightingMode = sel.first);
-                      setSheetState(() {});
-                      ref
-                          .read(settingsProvider.notifier)
-                          .setDefaultLightingMode(sel.first);
-                    },
-                  ),
-                  const SizedBox(height: 14),
-                  Text(s.scrollMode, style: Theme.of(context).textTheme.titleSmall),
-                  const SizedBox(height: 8),
-                  SegmentedButton<BookScrollMode>(
-                    showSelectedIcon: false,
-                    segments: [
-                      ButtonSegment(
-                        value: BookScrollMode.vertical,
-                        label: Text(s.scrollVertical),
-                      ),
-                      ButtonSegment(
-                        value: BookScrollMode.horizontal,
-                        label: Text(s.scrollHorizontal),
-                      ),
-                      ButtonSegment(
-                        value: BookScrollMode.facing,
-                        label: Text(s.scrollFacing),
-                      ),
-                    ],
-                    selected: {_scrollMode},
-                    onSelectionChanged: (sel) {
-                      setState(() => _scrollMode = sel.first);
-                      setSheetState(() {});
-                      ref
-                          .read(libraryRepositoryProvider)
-                          .updateBookPreferences(
-                            bookId: widget.bookId,
-                            scrollMode: sel.first,
-                          );
-                    },
-                  ),
-                  const SizedBox(height: 14),
-                  Text(
-                    s.readingDirection,
-                    style: Theme.of(context).textTheme.titleSmall,
-                  ),
-                  const SizedBox(height: 8),
-                  SegmentedButton<BookReadingDirection>(
-                    showSelectedIcon: false,
-                    segments: [
-                      ButtonSegment(
-                        value: BookReadingDirection.rtl,
-                        label: Text(s.directionRtl),
-                      ),
-                      ButtonSegment(
-                        value: BookReadingDirection.ltr,
-                        label: Text(s.directionLtr),
-                      ),
-                    ],
-                    selected: {_readingDirection},
-                    onSelectionChanged: (sel) {
-                      setState(() => _readingDirection = sel.first);
-                      setSheetState(() {});
-                      ref
-                          .read(libraryRepositoryProvider)
-                          .updateBookPreferences(
-                            bookId: widget.bookId,
-                            readingDirection: sel.first,
-                          );
-                    },
-                  ),
-                  const SizedBox(height: 16),
-                  Row(
+                  AppSheetHeader(title: s.readingSettings),
+                  const SizedBox(height: 6),
+                  InsetGroupedCard(
+                    padding: const EdgeInsets.all(14),
                     children: [
-                      Expanded(
-                        child: Text(
-                          s.marginCrop,
-                          style: Theme.of(context).textTheme.titleSmall,
+                      Text(
+                        s.lightingMode,
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w700,
                         ),
                       ),
-                      Text(
-                        _marginCropPercent <= 0.005
-                            ? s.marginCropOff
-                            : '${(_marginCropPercent * 100).round()}%',
-                        style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                              color: Theme.of(context).colorScheme.primary,
-                              fontWeight: FontWeight.w700,
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: SelectablePill(
+                              label: s.modeLight,
+                              selected:
+                                  _lightingMode == ReadingLightingMode.light,
+                              onTap: () {
+                                setState(
+                                  () =>
+                                      _lightingMode = ReadingLightingMode.light,
+                                );
+                                setSheetState(() {});
+                                ref
+                                    .read(settingsProvider.notifier)
+                                    .setDefaultLightingMode(
+                                      ReadingLightingMode.light,
+                                    );
+                              },
                             ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: SelectablePill(
+                              label: s.modeSepia,
+                              selected:
+                                  _lightingMode == ReadingLightingMode.sepia,
+                              onTap: () {
+                                setState(
+                                  () =>
+                                      _lightingMode = ReadingLightingMode.sepia,
+                                );
+                                setSheetState(() {});
+                                ref
+                                    .read(settingsProvider.notifier)
+                                    .setDefaultLightingMode(
+                                      ReadingLightingMode.sepia,
+                                    );
+                              },
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: SelectablePill(
+                              label: s.modeDark,
+                              selected:
+                                  _lightingMode == ReadingLightingMode.dark,
+                              onTap: () {
+                                setState(
+                                  () =>
+                                      _lightingMode = ReadingLightingMode.dark,
+                                );
+                                setSheetState(() {});
+                                ref
+                                    .read(settingsProvider.notifier)
+                                    .setDefaultLightingMode(
+                                      ReadingLightingMode.dark,
+                                    );
+                              },
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 14),
+                      Text(
+                        s.scrollMode,
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: SelectablePill(
+                              label: s.scrollVertical,
+                              selected: _scrollMode == BookScrollMode.vertical,
+                              onTap: () {
+                                setState(
+                                  () => _scrollMode = BookScrollMode.vertical,
+                                );
+                                setSheetState(() {});
+                                ref
+                                    .read(libraryRepositoryProvider)
+                                    .updateBookPreferences(
+                                      bookId: widget.bookId,
+                                      scrollMode: BookScrollMode.vertical,
+                                    );
+                              },
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: SelectablePill(
+                              label: s.scrollHorizontal,
+                              selected:
+                                  _scrollMode == BookScrollMode.horizontal,
+                              onTap: () {
+                                setState(
+                                  () => _scrollMode = BookScrollMode.horizontal,
+                                );
+                                setSheetState(() {});
+                                ref
+                                    .read(libraryRepositoryProvider)
+                                    .updateBookPreferences(
+                                      bookId: widget.bookId,
+                                      scrollMode: BookScrollMode.horizontal,
+                                    );
+                              },
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: SelectablePill(
+                              label: s.scrollFacing,
+                              selected: _scrollMode == BookScrollMode.facing,
+                              onTap: () {
+                                setState(
+                                  () => _scrollMode = BookScrollMode.facing,
+                                );
+                                setSheetState(() {});
+                                ref
+                                    .read(libraryRepositoryProvider)
+                                    .updateBookPreferences(
+                                      bookId: widget.bookId,
+                                      scrollMode: BookScrollMode.facing,
+                                    );
+                              },
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 14),
+                      Text(
+                        s.readingDirection,
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: SelectablePill(
+                              label: s.directionRtl,
+                              selected:
+                                  _readingDirection == BookReadingDirection.rtl,
+                              onTap: () {
+                                setState(
+                                  () => _readingDirection =
+                                      BookReadingDirection.rtl,
+                                );
+                                setSheetState(() {});
+                                ref
+                                    .read(libraryRepositoryProvider)
+                                    .updateBookPreferences(
+                                      bookId: widget.bookId,
+                                      readingDirection:
+                                          BookReadingDirection.rtl,
+                                    );
+                              },
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: SelectablePill(
+                              label: s.directionLtr,
+                              selected:
+                                  _readingDirection == BookReadingDirection.ltr,
+                              onTap: () {
+                                setState(
+                                  () => _readingDirection =
+                                      BookReadingDirection.ltr,
+                                );
+                                setSheetState(() {});
+                                ref
+                                    .read(libraryRepositoryProvider)
+                                    .updateBookPreferences(
+                                      bookId: widget.bookId,
+                                      readingDirection:
+                                          BookReadingDirection.ltr,
+                                    );
+                              },
+                            ),
+                          ),
+                        ],
                       ),
                     ],
                   ),
-                  Slider(
-                    min: 0.0,
-                    max: 0.28,
-                    divisions: 14,
-                    value: _marginCropPercent,
-                    onChanged: (v) {
-                      setState(() => _marginCropPercent = v);
-                      setSheetState(() {});
-                    },
-                    onChangeEnd: (v) {
-                      ref
-                          .read(libraryRepositoryProvider)
-                          .updateMarginCrop(widget.bookId, v);
-                    },
-                  ),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(s.organicHighlights),
-                    subtitle: Text(s.organicHighlightsDesc),
-                    value: currentSettings.organicHighlightsEnabled,
-                    onChanged: (v) async {
-                      await ref
-                          .read(settingsProvider.notifier)
-                          .setOrganicHighlightsEnabled(v);
-                      setSheetState(() {});
-                      if (mounted) setState(() {});
-                    },
-                  ),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(s.showTopProgressStrip),
-                    value: currentSettings.showTopProgressStrip,
-                    onChanged: (v) async {
-                      await ref
-                          .read(settingsProvider.notifier)
-                          .setShowTopProgressStrip(v);
-                      setSheetState(() {});
-                      if (mounted) setState(() {});
-                    },
-                  ),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(s.keepScreenAwake),
-                    value: _keepAwake,
-                    onChanged: (v) {
-                      setState(() => _keepAwake = v);
-                      setSheetState(() {});
-                      if (v) {
-                        WakelockPlus.enable().catchError((_) {});
-                      } else {
-                        WakelockPlus.disable().catchError((_) {});
-                      }
-                    },
-                  ),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(s.focusModeDnd),
-                    subtitle: Text(s.focusModeDndDesc),
-                    value: settings.focusDndEnabled &&
-                        currentSettings.focusDndEnabled,
-                    onChanged: (v) async {
-                      if (v && Platform.isAndroid) {
-                        final granted = await FocusModeService.hasDndPermission();
-                        if (!granted) {
-                          await FocusModeService.openDndSettings();
-                        }
-                      }
-                      await ref
-                          .read(settingsProvider.notifier)
-                          .setFocusDndEnabled(v);
-                      setSheetState(() {});
-                    },
+                  const SizedBox(height: 12),
+                  InsetGroupedCard(
+                    addDividers: true,
+                    dividerIndent: 58,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(14, 12, 14, 4),
+                        child: Column(
+                          children: [
+                            Row(
+                              children: [
+                                SquircleIconBadge(
+                                  icon: Icons.crop_rounded,
+                                  color: theme.colorScheme.primary,
+                                  size: 30,
+                                  iconSize: 16,
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Text(
+                                    s.marginCrop,
+                                    style: theme.textTheme.titleSmall?.copyWith(
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                                Text(
+                                  _marginCropPercent <= 0.005
+                                      ? s.marginCropOff
+                                      : '${(_marginCropPercent * 100).round()}%',
+                                  style: theme.textTheme.labelMedium?.copyWith(
+                                    color: theme.colorScheme.primary,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            Slider(
+                              min: 0.0,
+                              max: 0.28,
+                              divisions: 14,
+                              value: _marginCropPercent,
+                              onChanged: (v) {
+                                setState(() => _marginCropPercent = v);
+                                setSheetState(() {});
+                              },
+                              onChangeEnd: (v) {
+                                ref
+                                    .read(libraryRepositoryProvider)
+                                    .updateMarginCrop(widget.bookId, v);
+                              },
+                            ),
+                          ],
+                        ),
+                      ),
+                      InsetGroupedTile(
+                        leading: SquircleIconBadge(
+                          icon: Icons.gesture_rounded,
+                          color: AppColors.warmWood,
+                        ),
+                        title: Text(s.organicHighlights),
+                        subtitle: Text(s.organicHighlightsDesc),
+                        trailing: Switch.adaptive(
+                          value: currentSettings.organicHighlightsEnabled,
+                          onChanged: (v) async {
+                            await ref
+                                .read(settingsProvider.notifier)
+                                .setOrganicHighlightsEnabled(v);
+                            setSheetState(() {});
+                            if (mounted) setState(() {});
+                          },
+                        ),
+                      ),
+                      InsetGroupedTile(
+                        leading: SquircleIconBadge(
+                          icon: Icons.linear_scale_rounded,
+                          color: theme.colorScheme.secondary,
+                        ),
+                        title: Text(s.showTopProgressStrip),
+                        trailing: Switch.adaptive(
+                          value: currentSettings.showTopProgressStrip,
+                          onChanged: (v) async {
+                            await ref
+                                .read(settingsProvider.notifier)
+                                .setShowTopProgressStrip(v);
+                            setSheetState(() {});
+                            if (mounted) setState(() {});
+                          },
+                        ),
+                      ),
+                      InsetGroupedTile(
+                        leading: const SquircleIconBadge(
+                          icon: Icons.wb_sunny_outlined,
+                          color: Color(0xFFC48A5C),
+                        ),
+                        title: Text(s.keepScreenAwake),
+                        trailing: Switch.adaptive(
+                          value: _keepAwake,
+                          onChanged: (v) async {
+                            setState(() => _keepAwake = v);
+                            setSheetState(() {});
+                            await ref
+                                .read(settingsProvider.notifier)
+                                .setKeepScreenAwake(v);
+                            if (v) {
+                              WakelockPlus.enable().catchError((_) {});
+                            } else {
+                              WakelockPlus.disable().catchError((_) {});
+                            }
+                          },
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -1276,12 +1531,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     final bookAsync = ref.watch(bookByIdProvider(widget.bookId));
 
     return bookAsync.when(
-      loading: () => const Scaffold(
-        body: Center(child: CircularProgressIndicator()),
-      ),
-      error: (err, _) => Scaffold(
-        body: Center(child: Text('$err')),
-      ),
+      loading: () =>
+          const Scaffold(body: Center(child: CircularProgressIndicator())),
+      error: (err, _) => Scaffold(body: Center(child: Text('$err'))),
       data: (book) {
         if (book == null) {
           return Scaffold(
@@ -1307,10 +1559,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                       color: theme.colorScheme.error,
                     ),
                     const SizedBox(height: 12),
-                    Text(
-                      s.fileMissingTitle,
-                      style: theme.textTheme.titleLarge,
-                    ),
+                    Text(s.fileMissingTitle, style: theme.textTheme.titleLarge),
                     const SizedBox(height: 8),
                     Text(
                       s.fileMissingBody,
@@ -1328,13 +1577,13 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
         final chromeBg = isDarkReader
             ? AppColors.darkSurface.withValues(alpha: 0.94)
             : _lightingMode == ReadingLightingMode.sepia
-                ? AppColors.sepiaSurface.withValues(alpha: 0.95)
-                : AppColors.paperSurface.withValues(alpha: 0.95);
+            ? AppColors.sepiaSurface.withValues(alpha: 0.95)
+            : AppColors.paperSurface.withValues(alpha: 0.95);
         final chromeFg = isDarkReader
             ? AppColors.darkText
             : _lightingMode == ReadingLightingMode.sepia
-                ? AppColors.sepiaText
-                : AppColors.paperText;
+            ? AppColors.sepiaText
+            : AppColors.paperText;
 
         final progressRatio = _totalPages > 0
             ? (_currentPage / _totalPages).clamp(0.0, 1.0)
@@ -1342,8 +1591,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
         final progressPercent = (progressRatio * 100).round();
 
         // Subtle zoom crop scale for margin removal
-        final cropScale =
-            _marginCropPercent > 0 ? (1.0 / (1.0 - _marginCropPercent)) : 1.0;
+        final cropScale = _marginCropPercent > 0
+            ? (1.0 / (1.0 - _marginCropPercent))
+            : 1.0;
 
         final pdfWidget = PdfViewer.file(
           book.filePath,
@@ -1403,8 +1653,6 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
               const SingleActivator(LogicalKeyboardKey.escape): () {
                 if (_tempSelNormRects.isNotEmpty) {
                   _clearTempSelection();
-                } else if (_focusMode) {
-                  _toggleFocusMode();
                 } else if (!_barsVisible) {
                   setState(() => _barsVisible = true);
                 }
@@ -1436,8 +1684,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                               if (down == null || t == null) return;
                               if (_freehandMode) return;
                               final dist = (e.position - down).distance;
-                              final elapsed =
-                                  DateTime.now().difference(t).inMilliseconds;
+                              final elapsed = DateTime.now()
+                                  .difference(t)
+                                  .inMilliseconds;
                               if (dist < 10 && elapsed < 260) {
                                 if (_tempSelNormRects.isNotEmpty) {
                                   _clearTempSelection();
@@ -1461,253 +1710,420 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                       ),
                     ),
 
-                // Pen overlay: smooth clamped wheel scrolling + instant Scroll/Pen toggle!
-                if (_freehandMode && !_penScrollPaused)
-                  Positioned.fill(
-                    child: Listener(
-                      onPointerSignal: (event) {
-                        if (event is PointerScrollEvent &&
-                            _pdfController.isReady) {
-                          final viewSize = _pdfController.viewSize;
-                          final docSize = _pdfController.documentSize;
-                          final zoom = _pdfController.currentZoom;
-                          final scaledW = docSize.width * zoom;
-                          final scaledH = docSize.height * zoom;
-                          final next = _pdfController.value.clone();
-                          final minTx =
-                              scaledW > viewSize.width ? viewSize.width - scaledW : 0.0;
-                          final minTy =
-                              scaledH > viewSize.height ? viewSize.height - scaledH : 0.0;
-                          final tx = (next.entry(0, 3) - event.scrollDelta.dx)
-                              .clamp(minTx, 0.0);
-                          final ty = (next.entry(1, 3) - event.scrollDelta.dy)
-                              .clamp(minTy, 0.0);
-                          next.setEntry(0, 3, tx);
-                          next.setEntry(1, 3, ty);
-                          _pdfController.goTo(next);
-                        }
-                      },
-                      child: LayoutBuilder(
-                        builder: (context, constraints) {
-                          final size = Size(
-                            constraints.maxWidth,
-                            constraints.maxHeight,
-                          );
-                          return GestureDetector(
-                            behavior: HitTestBehavior.opaque,
-                            onPanStart: (d) =>
-                                _onFreehandStart(d.localPosition, size),
-                            onPanUpdate: (d) =>
-                                _onFreehandUpdate(d.localPosition),
-                            onPanEnd: (_) => _onFreehandEnd(),
-                            child: const SizedBox.expand(),
-                          );
-                        },
-                      ),
-                    ),
-                  ),
-
-                // Always-visible slim reading progress strip & percentage badge
-                if (settings.showTopProgressStrip)
-                  Positioned(
-                    top: 0,
-                    left: 0,
-                    right: 0,
-                    child: IgnorePointer(
-                      child: SafeArea(
-                        bottom: false,
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [
-                            LinearProgressIndicator(
-                              value: progressRatio,
-                              minHeight: 2.5,
-                              backgroundColor:
-                                  chromeFg.withValues(alpha: 0.08),
-                              valueColor: AlwaysStoppedAnimation<Color>(
-                                theme.colorScheme.primary
-                                    .withValues(alpha: 0.85),
-                              ),
-                            ),
-                            if (!_barsVisible && _totalPages > 0)
-                              Padding(
-                                padding: const EdgeInsetsDirectional.only(
-                                  top: 4,
-                                  end: 10,
-                                ),
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 7,
-                                    vertical: 2,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: chromeBg.withValues(alpha: 0.72),
-                                    borderRadius: BorderRadius.circular(10),
-                                  ),
-                                  child: Text(
-                                    '$progressPercent%',
-                                    style: TextStyle(
-                                      fontFamily: AppTheme.fontFamily,
-                                      fontSize: 10.5,
-                                      fontWeight: FontWeight.w700,
-                                      color: chromeFg.withValues(alpha: 0.85),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                          ],
+                    // Pen overlay: smooth clamped wheel scrolling + instant Scroll/Pen toggle!
+                    if (_freehandMode && !_penScrollPaused)
+                      Positioned.fill(
+                        child: Listener(
+                          onPointerSignal: (event) {
+                            if (event is PointerScrollEvent &&
+                                _pdfController.isReady) {
+                              final viewSize = _pdfController.viewSize;
+                              final docSize = _pdfController.documentSize;
+                              final zoom = _pdfController.currentZoom;
+                              final scaledW = docSize.width * zoom;
+                              final scaledH = docSize.height * zoom;
+                              final next = _pdfController.value.clone();
+                              final minTx = scaledW > viewSize.width
+                                  ? viewSize.width - scaledW
+                                  : 0.0;
+                              final minTy = scaledH > viewSize.height
+                                  ? viewSize.height - scaledH
+                                  : 0.0;
+                              final tx =
+                                  (next.entry(0, 3) - event.scrollDelta.dx)
+                                      .clamp(minTx, 0.0);
+                              final ty =
+                                  (next.entry(1, 3) - event.scrollDelta.dy)
+                                      .clamp(minTy, 0.0);
+                              next.setEntry(0, 3, tx);
+                              next.setEntry(1, 3, ty);
+                              _pdfController.goTo(next);
+                            }
+                          },
+                          child: LayoutBuilder(
+                            builder: (context, constraints) {
+                              final size = Size(
+                                constraints.maxWidth,
+                                constraints.maxHeight,
+                              );
+                              return GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onPanStart: (d) =>
+                                    _onFreehandStart(d.localPosition, size),
+                                onPanUpdate: (d) =>
+                                    _onFreehandUpdate(d.localPosition),
+                                onPanEnd: (_) => _onFreehandEnd(),
+                                child: const SizedBox.expand(),
+                              );
+                            },
+                          ),
                         ),
                       ),
-                    ),
-                  ),
 
-                // Floating Unified Pen Tool Strip (Auto-Snap default + Scroll Toggle + Freehand Checkbox + Color Wheel)
-                if (_freehandMode)
-                  PositionedDirectional(
-                    bottom: _barsVisible ? 92 : 16,
-                    start: 10,
-                    end: 10,
-                    child: SafeArea(
-                      top: false,
-                      child: Center(
-                        child: Material(
-                          elevation: 6,
-                          borderRadius: BorderRadius.circular(18),
-                          color: chromeBg,
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 8,
-                            ),
+                    // Always-visible slim reading progress strip & percentage badge
+                    if (settings.showTopProgressStrip)
+                      Positioned(
+                        top: 0,
+                        left: 0,
+                        right: 0,
+                        child: IgnorePointer(
+                          child: SafeArea(
+                            bottom: false,
                             child: Column(
                               mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.end,
                               children: [
-                                if (_isSnappingHighlight)
-                                  const Padding(
-                                    padding: EdgeInsets.only(bottom: 6),
-                                    child: LinearProgressIndicator(minHeight: 2),
+                                LinearProgressIndicator(
+                                  value: progressRatio,
+                                  minHeight: 2.5,
+                                  backgroundColor: chromeFg.withValues(
+                                    alpha: 0.08,
                                   ),
-                                Wrap(
-                                  crossAxisAlignment: WrapCrossAlignment.center,
-                                  alignment: WrapAlignment.center,
-                                  spacing: 6,
-                                  runSpacing: 4,
+                                  valueColor: AlwaysStoppedAnimation<Color>(
+                                    theme.colorScheme.primary.withValues(
+                                      alpha: 0.85,
+                                    ),
+                                  ),
+                                ),
+                                if (!_barsVisible && _totalPages > 0)
+                                  Padding(
+                                    padding: const EdgeInsetsDirectional.only(
+                                      top: 4,
+                                      end: 10,
+                                    ),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 7,
+                                        vertical: 2,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: chromeBg.withValues(alpha: 0.72),
+                                        borderRadius: BorderRadius.circular(10),
+                                      ),
+                                      child: Text(
+                                        '$progressPercent%',
+                                        style: TextStyle(
+                                          fontFamily: AppTheme.fontFamily,
+                                          fontSize: 10.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: chromeFg.withValues(
+                                            alpha: 0.85,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+
+                    // Floating Unified Pen Tool Strip (Auto-Snap default + Scroll Toggle + Freehand Checkbox + Color Wheel)
+                    if (_freehandMode)
+                      PositionedDirectional(
+                        bottom: _barsVisible ? 92 : 16,
+                        start: 10,
+                        end: 10,
+                        child: SafeArea(
+                          top: false,
+                          child: Center(
+                            child: Material(
+                              elevation: 6,
+                              borderRadius: BorderRadius.circular(18),
+                              color: chromeBg,
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 8,
+                                ),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    // Scroll/Pen quick toggle so users keep pen open while scrolling!
-                                    IconButton.filledTonal(
-                                      visualDensity: VisualDensity.compact,
-                                      tooltip: _penScrollPaused
-                                          ? (s.isArabic ? 'وضع القلم' : 'Pen')
-                                          : (s.isArabic ? 'تمرير' : 'Scroll'),
-                                      icon: Icon(
-                                        _penScrollPaused
-                                            ? Icons.pan_tool_rounded
-                                            : Icons.brush_rounded,
-                                        size: 18,
-                                      ),
-                                      onPressed: () => setState(
-                                        () => _penScrollPaused =
-                                            !_penScrollPaused,
-                                      ),
-                                    ),
-                                    InkWell(
-                                      borderRadius: BorderRadius.circular(10),
-                                      onTap: () => setState(
-                                        () => _isFreehandChecked =
-                                            !_isFreehandChecked,
-                                      ),
-                                      child: Padding(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 4,
-                                          vertical: 2,
+                                    if (_isSnappingHighlight)
+                                      const Padding(
+                                        padding: EdgeInsets.only(bottom: 6),
+                                        child: LinearProgressIndicator(
+                                          minHeight: 2,
                                         ),
-                                        child: Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            SizedBox(
-                                              width: 22,
-                                              height: 22,
-                                              child: Checkbox(
-                                                value: _isFreehandChecked,
-                                                materialTapTargetSize:
-                                                    MaterialTapTargetSize
-                                                        .shrinkWrap,
-                                                shape: RoundedRectangleBorder(
-                                                  borderRadius:
-                                                      BorderRadius.circular(5),
+                                      ),
+                                    Wrap(
+                                      crossAxisAlignment:
+                                          WrapCrossAlignment.center,
+                                      alignment: WrapAlignment.center,
+                                      spacing: 6,
+                                      runSpacing: 4,
+                                      children: [
+                                        // Scroll/Pen quick toggle so users keep pen open while scrolling!
+                                        IconButton.filledTonal(
+                                          visualDensity: VisualDensity.compact,
+                                          tooltip: _penScrollPaused
+                                              ? (s.isArabic
+                                                    ? 'وضع القلم'
+                                                    : 'Pen')
+                                              : (s.isArabic
+                                                    ? 'تمرير'
+                                                    : 'Scroll'),
+                                          icon: Icon(
+                                            _penScrollPaused
+                                                ? Icons.pan_tool_rounded
+                                                : Icons.brush_rounded,
+                                            size: 18,
+                                          ),
+                                          onPressed: () => setState(
+                                            () => _penScrollPaused =
+                                                !_penScrollPaused,
+                                          ),
+                                        ),
+                                        InkWell(
+                                          borderRadius: BorderRadius.circular(
+                                            10,
+                                          ),
+                                          onTap: () => setState(
+                                            () => _isFreehandChecked =
+                                                !_isFreehandChecked,
+                                          ),
+                                          child: Padding(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 4,
+                                              vertical: 2,
+                                            ),
+                                            child: Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                SizedBox(
+                                                  width: 22,
+                                                  height: 22,
+                                                  child: Checkbox(
+                                                    value: _isFreehandChecked,
+                                                    materialTapTargetSize:
+                                                        MaterialTapTargetSize
+                                                            .shrinkWrap,
+                                                    shape: RoundedRectangleBorder(
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                            5,
+                                                          ),
+                                                    ),
+                                                    onChanged: (v) => setState(
+                                                      () => _isFreehandChecked =
+                                                          v ?? false,
+                                                    ),
+                                                  ),
                                                 ),
-                                                onChanged: (v) => setState(
-                                                  () => _isFreehandChecked =
-                                                      v ?? false,
+                                                const SizedBox(width: 5),
+                                                Text(
+                                                  s.freehandHighlight,
+                                                  style: theme
+                                                      .textTheme
+                                                      .labelMedium
+                                                      ?.copyWith(
+                                                        color: chromeFg,
+                                                        fontWeight:
+                                                            FontWeight.w700,
+                                                      ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ),
+                                        IconButton(
+                                          tooltip: s.undo,
+                                          visualDensity: VisualDensity.compact,
+                                          icon: Icon(
+                                            Icons.undo_rounded,
+                                            color:
+                                                _sessionFreehandIds.isNotEmpty
+                                                ? chromeFg
+                                                : chromeFg.withValues(
+                                                    alpha: 0.3,
+                                                  ),
+                                          ),
+                                          onPressed:
+                                              _sessionFreehandIds.isNotEmpty
+                                              ? _undoLastFreehand
+                                              : null,
+                                        ),
+                                        FilledButton.tonal(
+                                          style: FilledButton.styleFrom(
+                                            visualDensity:
+                                                VisualDensity.compact,
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 12,
+                                            ),
+                                          ),
+                                          onPressed: () => setState(() {
+                                            _freehandMode = false;
+                                            _penScrollPaused = false;
+                                          }),
+                                          child: Text(s.done),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 8),
+                                    Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        for (final swatch
+                                            in AppColors.highlightColors)
+                                          Padding(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 5,
+                                            ),
+                                            child: InkWell(
+                                              borderRadius:
+                                                  BorderRadius.circular(16),
+                                              onTap: () {
+                                                setState(
+                                                  () => _freehandColorHex =
+                                                      swatch.hex,
+                                                );
+                                                ref
+                                                    .read(
+                                                      settingsProvider.notifier,
+                                                    )
+                                                    .setLastHighlightColorHex(
+                                                      swatch.hex,
+                                                    );
+                                              },
+                                              child: Container(
+                                                width: 28,
+                                                height: 28,
+                                                decoration: BoxDecoration(
+                                                  color: swatch.color,
+                                                  shape: BoxShape.circle,
+                                                  border: Border.all(
+                                                    color:
+                                                        _freehandColorHex
+                                                                .toUpperCase() ==
+                                                            swatch.hex
+                                                                .toUpperCase()
+                                                        ? chromeFg
+                                                        : Colors.black
+                                                              .withValues(
+                                                                alpha: 0.15,
+                                                              ),
+                                                    width:
+                                                        _freehandColorHex
+                                                                .toUpperCase() ==
+                                                            swatch.hex
+                                                                .toUpperCase()
+                                                        ? 2.4
+                                                        : 1,
+                                                  ),
                                                 ),
                                               ),
                                             ),
-                                            const SizedBox(width: 5),
-                                            Text(
-                                              s.freehandHighlight,
-                                              style: theme.textTheme.labelMedium
-                                                  ?.copyWith(
-                                                color: chromeFg,
-                                                fontWeight: FontWeight.w700,
+                                          ),
+                                        const SizedBox(width: 6),
+                                        Builder(
+                                          builder: (wheelCtx) => InkWell(
+                                            borderRadius: BorderRadius.circular(
+                                              18,
+                                            ),
+                                            onTap: () async {
+                                              final picked =
+                                                  await ColorWheelDialog.show(
+                                                    context,
+                                                    AppColors.fromHex(
+                                                      _freehandColorHex,
+                                                    ),
+                                                    anchorContext: wheelCtx,
+                                                  );
+                                              if (picked != null && mounted) {
+                                                final hex = colorToHex(picked);
+                                                setState(
+                                                  () => _freehandColorHex = hex,
+                                                );
+                                                await ref
+                                                    .read(
+                                                      settingsProvider.notifier,
+                                                    )
+                                                    .setLastHighlightColorHex(
+                                                      hex,
+                                                    );
+                                              }
+                                            },
+                                            child: Container(
+                                              width: 30,
+                                              height: 30,
+                                              decoration: BoxDecoration(
+                                                shape: BoxShape.circle,
+                                                gradient: const SweepGradient(
+                                                  colors: [
+                                                    Color(0xFFFF595E),
+                                                    Color(0xFFFFCA3A),
+                                                    Color(0xFF8AC926),
+                                                    Color(0xFF1982C4),
+                                                    Color(0xFF6A4C93),
+                                                    Color(0xFFFF595E),
+                                                  ],
+                                                ),
+                                                border: Border.all(
+                                                  color: chromeFg.withValues(
+                                                    alpha: 0.3,
+                                                  ),
+                                                  width: 1.5,
+                                                ),
+                                              ),
+                                              child: const Icon(
+                                                Icons.colorize_rounded,
+                                                size: 14,
+                                                color: Colors.white,
                                               ),
                                             ),
-                                          ],
+                                          ),
                                         ),
-                                      ),
-                                    ),
-                                    IconButton(
-                                      tooltip: s.undo,
-                                      visualDensity: VisualDensity.compact,
-                                      icon: Icon(
-                                        Icons.undo_rounded,
-                                        color: _sessionFreehandIds.isNotEmpty
-                                            ? chromeFg
-                                            : chromeFg.withValues(alpha: 0.3),
-                                      ),
-                                      onPressed: _sessionFreehandIds.isNotEmpty
-                                          ? _undoLastFreehand
-                                          : null,
-                                    ),
-                                    FilledButton.tonal(
-                                      style: FilledButton.styleFrom(
-                                        visualDensity: VisualDensity.compact,
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 12,
-                                        ),
-                                      ),
-                                      onPressed: () => setState(() {
-                                        _freehandMode = false;
-                                        _penScrollPaused = false;
-                                      }),
-                                      child: Text(s.done),
+                                      ],
                                     ),
                                   ],
                                 ),
-                                const SizedBox(height: 8),
-                                Row(
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+
+                    // Floating Action Bar for Unified Temporary Selection (works on ALL books!)
+                    if (_tempSelNormRects.isNotEmpty && !_freehandMode)
+                      PositionedDirectional(
+                        bottom: _barsVisible ? 92 : 22,
+                        start: 12,
+                        end: 12,
+                        child: SafeArea(
+                          top: false,
+                          child: Center(
+                            child: Material(
+                              elevation: 6,
+                              borderRadius: BorderRadius.circular(18),
+                              color: chromeBg,
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 8,
+                                ),
+                                child: Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
                                     for (final swatch
                                         in AppColors.highlightColors)
                                       Padding(
                                         padding: const EdgeInsets.symmetric(
-                                          horizontal: 5,
+                                          horizontal: 4,
                                         ),
                                         child: InkWell(
-                                          borderRadius:
-                                              BorderRadius.circular(16),
-                                          onTap: () {
-                                            setState(
-                                              () => _freehandColorHex =
-                                                  swatch.hex,
-                                            );
-                                            ref
-                                                .read(settingsProvider.notifier)
-                                                .setLastHighlightColorHex(
-                                                  swatch.hex,
-                                                );
-                                          },
+                                          borderRadius: BorderRadius.circular(
+                                            16,
+                                          ),
+                                          onTap: () =>
+                                              _saveTempSelectionAsHighlight(
+                                                swatch.hex,
+                                              ),
+                                          onLongPress: () =>
+                                              _saveTempSelectionAsHighlight(
+                                                swatch.hex,
+                                                askNote: true,
+                                              ),
                                           child: Container(
                                             width: 28,
                                             height: 28,
@@ -1715,431 +2131,354 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                                               color: swatch.color,
                                               shape: BoxShape.circle,
                                               border: Border.all(
-                                                color: _freehandColorHex
-                                                            .toUpperCase() ==
-                                                        swatch.hex.toUpperCase()
-                                                    ? chromeFg
-                                                    : Colors.black
-                                                        .withValues(alpha: 0.15),
-                                                width: _freehandColorHex
-                                                            .toUpperCase() ==
-                                                        swatch.hex.toUpperCase()
-                                                    ? 2.4
-                                                    : 1,
+                                                color: Colors.black.withValues(
+                                                  alpha: 0.15,
+                                                ),
                                               ),
                                             ),
                                           ),
                                         ),
                                       ),
-                                    const SizedBox(width: 6),
-                                    InkWell(
-                                      borderRadius: BorderRadius.circular(18),
-                                      onTap: () async {
-                                        final picked =
-                                            await ColorWheelDialog.show(
-                                          context,
-                                          AppColors.fromHex(_freehandColorHex),
-                                        );
-                                        if (picked != null && mounted) {
-                                          final hex = colorToHex(picked);
-                                          setState(
-                                            () => _freehandColorHex = hex,
-                                          );
-                                          await ref
-                                              .read(settingsProvider.notifier)
-                                              .setLastHighlightColorHex(hex);
-                                        }
-                                      },
-                                      child: Container(
-                                        width: 30,
-                                        height: 30,
-                                        decoration: BoxDecoration(
-                                          shape: BoxShape.circle,
-                                          gradient: const SweepGradient(
-                                            colors: [
-                                              Color(0xFFFF595E),
-                                              Color(0xFFFFCA3A),
-                                              Color(0xFF8AC926),
-                                              Color(0xFF1982C4),
-                                              Color(0xFF6A4C93),
-                                              Color(0xFFFF595E),
-                                            ],
-                                          ),
-                                          border: Border.all(
-                                            color: chromeFg.withValues(
-                                              alpha: 0.3,
+                                    const SizedBox(width: 4),
+                                    Builder(
+                                      builder: (wheelCtx) => InkWell(
+                                        borderRadius: BorderRadius.circular(16),
+                                        onTap: () async {
+                                          final picked =
+                                              await ColorWheelDialog.show(
+                                                context,
+                                                AppColors.fromHex(
+                                                  _freehandColorHex,
+                                                ),
+                                                anchorContext: wheelCtx,
+                                              );
+                                          if (picked != null && mounted) {
+                                            await _saveTempSelectionAsHighlight(
+                                              colorToHex(picked),
+                                            );
+                                          }
+                                        },
+                                        child: Container(
+                                          width: 26,
+                                          height: 26,
+                                          decoration: const BoxDecoration(
+                                            shape: BoxShape.circle,
+                                            gradient: SweepGradient(
+                                              colors: [
+                                                Color(0xFFFF595E),
+                                                Color(0xFFFFCA3A),
+                                                Color(0xFF8AC926),
+                                                Color(0xFF1982C4),
+                                                Color(0xFF6A4C93),
+                                                Color(0xFFFF595E),
+                                              ],
                                             ),
-                                            width: 1.5,
+                                          ),
+                                          child: const Icon(
+                                            Icons.colorize_rounded,
+                                            size: 13,
+                                            color: Colors.white,
                                           ),
                                         ),
-                                        child: const Icon(
-                                          Icons.colorize_rounded,
-                                          size: 14,
-                                          color: Colors.white,
-                                        ),
                                       ),
                                     ),
-                                  ],
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-
-                // Floating Action Bar for Unified Temporary Selection (works on ALL books!)
-                if (_tempSelNormRects.isNotEmpty && !_freehandMode)
-                  PositionedDirectional(
-                    bottom: _barsVisible ? 92 : 22,
-                    start: 12,
-                    end: 12,
-                    child: SafeArea(
-                      top: false,
-                      child: Center(
-                        child: Material(
-                          elevation: 6,
-                          borderRadius: BorderRadius.circular(18),
-                          color: chromeBg,
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 8,
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                for (final swatch in AppColors.highlightColors)
-                                  Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 4,
+                                    const SizedBox(width: 4),
+                                    Container(
+                                      width: 1,
+                                      height: 22,
+                                      color: chromeFg.withValues(alpha: 0.2),
                                     ),
-                                    child: InkWell(
-                                      borderRadius: BorderRadius.circular(16),
-                                      onTap: () => _saveTempSelectionAsHighlight(
-                                        swatch.hex,
+                                    IconButton(
+                                      tooltip: s.addHighlight,
+                                      visualDensity: VisualDensity.compact,
+                                      icon: Icon(
+                                        Icons.note_add_outlined,
+                                        color: chromeFg,
+                                        size: 19,
                                       ),
-                                      onLongPress: () =>
+                                      onPressed: () =>
                                           _saveTempSelectionAsHighlight(
-                                        swatch.hex,
-                                        askNote: true,
-                                      ),
-                                      child: Container(
-                                        width: 28,
-                                        height: 28,
-                                        decoration: BoxDecoration(
-                                          color: swatch.color,
-                                          shape: BoxShape.circle,
-                                          border: Border.all(
-                                            color: Colors.black
-                                                .withValues(alpha: 0.15),
+                                            _freehandColorHex,
+                                            askNote: true,
                                           ),
+                                    ),
+                                    if (_tempSelHasRealText)
+                                      IconButton(
+                                        tooltip: s.copyText,
+                                        visualDensity: VisualDensity.compact,
+                                        icon: Icon(
+                                          Icons.copy_rounded,
+                                          color: chromeFg,
+                                          size: 18,
                                         ),
+                                        onPressed: _copyTempSelection,
                                       ),
-                                    ),
-                                  ),
-                                const SizedBox(width: 4),
-                                InkWell(
-                                  borderRadius: BorderRadius.circular(16),
-                                  onTap: () async {
-                                    final picked = await ColorWheelDialog.show(
-                                      context,
-                                      AppColors.fromHex(_freehandColorHex),
-                                    );
-                                    if (picked != null && mounted) {
-                                      await _saveTempSelectionAsHighlight(
-                                        colorToHex(picked),
-                                      );
-                                    }
-                                  },
-                                  child: Container(
-                                    width: 26,
-                                    height: 26,
-                                    decoration: const BoxDecoration(
-                                      shape: BoxShape.circle,
-                                      gradient: SweepGradient(
-                                        colors: [
-                                          Color(0xFFFF595E),
-                                          Color(0xFFFFCA3A),
-                                          Color(0xFF8AC926),
-                                          Color(0xFF1982C4),
-                                          Color(0xFF6A4C93),
-                                          Color(0xFFFF595E),
-                                        ],
+                                    IconButton(
+                                      tooltip: s.close,
+                                      visualDensity: VisualDensity.compact,
+                                      icon: Icon(
+                                        Icons.close_rounded,
+                                        color: chromeFg,
+                                        size: 18,
                                       ),
+                                      onPressed: _clearTempSelection,
                                     ),
-                                    child: const Icon(
-                                      Icons.colorize_rounded,
-                                      size: 13,
-                                      color: Colors.white,
-                                    ),
-                                  ),
+                                  ],
                                 ),
-                                const SizedBox(width: 4),
-                                Container(
-                                  width: 1,
-                                  height: 22,
-                                  color: chromeFg.withValues(alpha: 0.2),
-                                ),
-                                IconButton(
-                                  tooltip: s.addHighlight,
-                                  visualDensity: VisualDensity.compact,
-                                  icon: Icon(
-                                    Icons.note_add_outlined,
-                                    color: chromeFg,
-                                    size: 19,
-                                  ),
-                                  onPressed: () => _saveTempSelectionAsHighlight(
-                                    _freehandColorHex,
-                                    askNote: true,
-                                  ),
-                                ),
-                                if (_tempSelHasRealText)
-                                  IconButton(
-                                    tooltip: s.copyText,
-                                    visualDensity: VisualDensity.compact,
-                                    icon: Icon(
-                                      Icons.copy_rounded,
-                                      color: chromeFg,
-                                      size: 18,
-                                    ),
-                                    onPressed: _copyTempSelection,
-                                  ),
-                                IconButton(
-                                  tooltip: s.close,
-                                  visualDensity: VisualDensity.compact,
-                                  icon: Icon(
-                                    Icons.close_rounded,
-                                    color: chromeFg,
-                                    size: 18,
-                                  ),
-                                  onPressed: _clearTempSelection,
-                                ),
-                              ],
+                              ),
                             ),
                           ),
                         ),
                       ),
-                    ),
-                  ),
 
-                // Top bar
-                AnimatedPositioned(
-                  duration: const Duration(milliseconds: 200),
-                  top: _barsVisible ? 0 : -130,
-                  left: 0,
-                  right: 0,
-                  child: Material(
-                    color: chromeBg,
-                    elevation: 0.5,
-                    child: SafeArea(
-                      bottom: false,
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Row(
+                    // Top bar
+                    AnimatedPositioned(
+                      duration: const Duration(milliseconds: 200),
+                      top: _barsVisible ? 0 : -130,
+                      left: 0,
+                      right: 0,
+                      child: Material(
+                        color: chromeBg,
+                        elevation: 0.5,
+                        child: SafeArea(
+                          bottom: false,
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
                             children: [
-                              IconButton(
-                                icon: Icon(
-                                  Icons.arrow_back_rounded,
-                                  color: chromeFg,
-                                ),
-                                onPressed: _handleExitRequest,
-                              ),
-                              Expanded(
-                                child: Text(
-                                  book.title,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: theme.textTheme.titleMedium?.copyWith(
-                                    color: chromeFg,
-                                    fontWeight: FontWeight.w700,
-                                    fontFeatures: AppTheme.swashFeatures,
-                                  ),
-                                ),
-                              ),
-                              IconButton(
-                                tooltip: s.freehandHighlight,
-                                icon: Icon(
-                                  _freehandMode
-                                      ? Icons.brush_rounded
-                                      : Icons.brush_outlined,
-                                  color: _freehandMode
-                                      ? theme.colorScheme.primary
-                                      : chromeFg,
-                                ),
-                                onPressed: () {
-                                  setState(() {
-                                    _freehandMode = !_freehandMode;
-                                    _penScrollPaused = false;
-                                    if (_freehandMode) {
-                                      // Pre-warm active page immediately so first drag is instant!
-                                      unawaited(
-                                        _ensurePageLinesCached(_currentPage),
-                                      );
-                                      ScaffoldMessenger.of(context).showSnackBar(
-                                        SnackBar(
-                                          content: Text(s.freehandHint),
-                                          duration: const Duration(seconds: 2),
-                                        ),
-                                      );
-                                    }
-                                  });
-                                },
-                              ),
-                              IconButton(
-                                tooltip: s.searchInBook,
-                                icon: Icon(Icons.search_rounded, color: chromeFg),
-                                onPressed: () {
-                                  setState(
-                                    () => _showSearchBar = !_showSearchBar,
-                                  );
-                                  if (!_showSearchBar) {
-                                    _textSearcher.resetTextSearch();
-                                    _searchController.clear();
-                                  }
-                                },
-                              ),
-                              IconButton(
-                                tooltip:
-                                    '${s.tabHighlights} / ${s.tabBookmarks}',
-                                icon: Icon(
-                                  Icons.bookmarks_outlined,
-                                  color: chromeFg,
-                                ),
-                                onPressed: () =>
-                                    _openBookNavigationSheet(initialTab: 0),
-                              ),
-                              GestureDetector(
-                                onLongPress: () => _toggleBookmark(askNote: true),
-                                child: IconButton(
-                                  icon: Icon(
-                                    _isCurrentPageBookmarked
-                                        ? Icons.bookmark_rounded
-                                        : Icons.bookmark_border_rounded,
-                                    color: _isCurrentPageBookmarked
-                                        ? theme.colorScheme.primary
-                                        : chromeFg,
-                                  ),
-                                  onPressed: () => _toggleBookmark(),
-                                ),
-                              ),
-                              IconButton(
-                                tooltip: s.focusMode,
-                                icon: Icon(
-                                  _focusMode
-                                      ? Icons.fullscreen_exit_rounded
-                                      : Icons.fullscreen_rounded,
-                                  color: chromeFg,
-                                ),
-                                onPressed: _toggleFocusMode,
-                              ),
-                              IconButton(
-                                tooltip: s.readingSettings,
-                                icon: Icon(Icons.tune_rounded, color: chromeFg),
-                                onPressed: _showReadingSettingsSheet,
-                              ),
-                            ],
-                          ),
-                          if (_showSearchBar)
-                            Padding(
-                              padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-                              child: Row(
+                              Row(
                                 children: [
+                                  IconButton(
+                                    icon: Icon(
+                                      Icons.arrow_back_rounded,
+                                      color: chromeFg,
+                                    ),
+                                    onPressed: _handleExitRequest,
+                                  ),
                                   Expanded(
-                                    child: TextField(
-                                      controller: _searchController,
-                                      autofocus: true,
-                                      style: TextStyle(color: chromeFg),
-                                      decoration: InputDecoration(
-                                        hintText: s.searchHintInBook,
-                                        isDense: true,
-                                      ),
-                                      onSubmitted: (query) {
-                                        if (query.trim().isNotEmpty) {
-                                          _textSearcher.startTextSearch(query);
-                                        }
-                                      },
+                                    child: Text(
+                                      book.title,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: theme.textTheme.titleMedium
+                                          ?.copyWith(
+                                            color: chromeFg,
+                                            fontWeight: FontWeight.w700,
+                                            fontFeatures:
+                                                AppTheme.swashFeatures,
+                                          ),
                                     ),
                                   ),
-                                  if (_textSearcher.hasMatches) ...[
-                                    const SizedBox(width: 6),
-                                    Text(
-                                      '${(_textSearcher.currentIndex ?? 0) + 1}/${_textSearcher.matches.length}',
-                                      style: theme.textTheme.bodySmall?.copyWith(
-                                        color: chromeFg,
-                                      ),
+                                  IconButton(
+                                    tooltip: s.freehandHighlight,
+                                    icon: Icon(
+                                      _freehandMode
+                                          ? Icons.brush_rounded
+                                          : Icons.brush_outlined,
+                                      color: _freehandMode
+                                          ? theme.colorScheme.primary
+                                          : chromeFg,
                                     ),
-                                    IconButton(
+                                    onPressed: () {
+                                      setState(() {
+                                        _freehandMode = !_freehandMode;
+                                        _penScrollPaused = false;
+                                        if (_freehandMode) {
+                                          // Pre-warm active page immediately so first drag is instant!
+                                          unawaited(
+                                            _ensurePageLinesCached(
+                                              _currentPage,
+                                            ),
+                                          );
+                                          appSnack(
+                                            context,
+                                            s.freehandHint,
+                                            duration: const Duration(
+                                              seconds: 2,
+                                            ),
+                                          );
+                                        }
+                                      });
+                                    },
+                                  ),
+                                  IconButton(
+                                    tooltip: s.searchInBook,
+                                    icon: Icon(
+                                      Icons.search_rounded,
+                                      color: chromeFg,
+                                    ),
+                                    onPressed: () {
+                                      setState(
+                                        () => _showSearchBar = !_showSearchBar,
+                                      );
+                                      if (!_showSearchBar) {
+                                        _textSearcher.resetTextSearch();
+                                        _searchController.clear();
+                                      }
+                                    },
+                                  ),
+                                  IconButton(
+                                    key: _navButtonKey,
+                                    tooltip:
+                                        '${s.tabHighlights} / ${s.tabBookmarks}',
+                                    icon: Icon(
+                                      Icons.bookmarks_outlined,
+                                      color: chromeFg,
+                                    ),
+                                    onPressed: () =>
+                                        _openBookNavigationSheet(initialTab: 0),
+                                  ),
+                                  GestureDetector(
+                                    onLongPress: () =>
+                                        _toggleBookmark(askNote: true),
+                                    child: IconButton(
                                       icon: Icon(
-                                        Icons.keyboard_arrow_up,
-                                        color: chromeFg,
+                                        _isCurrentPageBookmarked
+                                            ? Icons.bookmark_rounded
+                                            : Icons.bookmark_border_rounded,
+                                        color: _isCurrentPageBookmarked
+                                            ? theme.colorScheme.primary
+                                            : chromeFg,
                                       ),
-                                      onPressed: _textSearcher.goToPrevMatch,
+                                      onPressed: () => _toggleBookmark(),
                                     ),
-                                    IconButton(
-                                      icon: Icon(
-                                        Icons.keyboard_arrow_down,
-                                        color: chromeFg,
-                                      ),
-                                      onPressed: _textSearcher.goToNextMatch,
+                                  ),
+                                  IconButton(
+                                    tooltip: s.readingSettings,
+                                    icon: Icon(
+                                      Icons.tune_rounded,
+                                      color: chromeFg,
                                     ),
-                                  ],
+                                    onPressed: _showReadingSettingsSheet,
+                                  ),
                                 ],
                               ),
-                            ),
-                        ],
+                              if (_showSearchBar)
+                                Padding(
+                                  padding: const EdgeInsets.fromLTRB(
+                                    12,
+                                    0,
+                                    12,
+                                    8,
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Expanded(
+                                        child: TextField(
+                                          controller: _searchController,
+                                          autofocus: true,
+                                          style: TextStyle(color: chromeFg),
+                                          decoration: InputDecoration(
+                                            hintText: s.searchHintInBook,
+                                            isDense: true,
+                                          ),
+                                          onSubmitted: (query) {
+                                            if (query.trim().isNotEmpty) {
+                                              _textSearcher.startTextSearch(
+                                                query,
+                                              );
+                                            }
+                                          },
+                                        ),
+                                      ),
+                                      if (_textSearcher.hasMatches) ...[
+                                        const SizedBox(width: 6),
+                                        Text(
+                                          '${(_textSearcher.currentIndex ?? 0) + 1}/${_textSearcher.matches.length}',
+                                          style: theme.textTheme.bodySmall
+                                              ?.copyWith(color: chromeFg),
+                                        ),
+                                        IconButton(
+                                          icon: Icon(
+                                            Icons.keyboard_arrow_up,
+                                            color: chromeFg,
+                                          ),
+                                          onPressed:
+                                              _textSearcher.goToPrevMatch,
+                                        ),
+                                        IconButton(
+                                          icon: Icon(
+                                            Icons.keyboard_arrow_down,
+                                            color: chromeFg,
+                                          ),
+                                          onPressed:
+                                              _textSearcher.goToNextMatch,
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
                       ),
                     ),
-                  ),
-                ),
 
-                // Floating Focus Mode Exit Button (bottom corner — closest to thumb)
-                if (_focusMode || !_barsVisible)
-                  PositionedDirectional(
-                    bottom: 20,
-                    end: 16,
-                    child: SafeArea(
-                      top: false,
+                    // Bottom page scrubber bar
+                    AnimatedPositioned(
+                      duration: const Duration(milliseconds: 200),
+                      bottom: _barsVisible ? 0 : -96,
+                      left: 0,
+                      right: 0,
                       child: Material(
-                        color: chromeBg.withValues(alpha: 0.78),
-                        elevation: 3,
-                        borderRadius: BorderRadius.circular(24),
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(24),
-                          onTap: () {
-                            if (_focusMode) {
-                              _toggleFocusMode();
-                            } else {
-                              setState(() => _barsVisible = true);
-                            }
-                          },
+                        color: chromeBg,
+                        elevation: 0.5,
+                        child: SafeArea(
+                          top: false,
                           child: Padding(
                             padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
+                              horizontal: 16,
                               vertical: 8,
                             ),
                             child: Row(
-                              mainAxisSize: MainAxisSize.min,
                               children: [
-                                Icon(
-                                  _focusMode
-                                      ? Icons.fullscreen_exit_rounded
-                                      : Icons.unfold_more_rounded,
-                                  size: 18,
-                                  color: chromeFg,
-                                ),
-                                const SizedBox(width: 4),
                                 Text(
-                                  _focusMode
-                                      ? (s.isArabic ? 'خروج' : 'Exit')
-                                      : (s.isArabic ? 'القوائم' : 'Bars'),
-                                  style: TextStyle(
-                                    fontFamily: AppTheme.fontFamily,
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w700,
+                                  _totalPages > 0
+                                      ? s.pageOf(_currentPage, _totalPages)
+                                      : '$_currentPage',
+                                  style: theme.textTheme.labelMedium?.copyWith(
                                     color: chromeFg,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Text(
+                                  '($progressPercent%)',
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: theme.colorScheme.primary,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: Slider(
+                                    min: 1,
+                                    max: _totalPages > 1
+                                        ? _totalPages.toDouble()
+                                        : 1,
+                                    value: _currentPage
+                                        .clamp(
+                                          1,
+                                          _totalPages > 1 ? _totalPages : 1,
+                                        )
+                                        .toDouble(),
+                                    onChanged: _totalPages > 1
+                                        ? (val) {
+                                            final page = val.round();
+                                            setState(() {
+                                              _currentPage = page;
+                                              if (page > _maxReachedPage) {
+                                                _maxReachedPage = page;
+                                              }
+                                            });
+                                          }
+                                        : null,
+                                    onChangeEnd: _totalPages > 1
+                                        ? (val) {
+                                            _pdfController.goToPage(
+                                              pageNumber: val.round(),
+                                            );
+                                          }
+                                        : null,
                                   ),
                                 ),
                               ],
@@ -2148,87 +2487,11 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                         ),
                       ),
                     ),
-                  ),
-
-                // Bottom page scrubber bar
-                AnimatedPositioned(
-                  duration: const Duration(milliseconds: 200),
-                  bottom: _barsVisible ? 0 : -96,
-                  left: 0,
-                  right: 0,
-                  child: Material(
-                    color: chromeBg,
-                    elevation: 0.5,
-                    child: SafeArea(
-                      top: false,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 8,
-                        ),
-                        child: Row(
-                          children: [
-                            Text(
-                              _totalPages > 0
-                                  ? s.pageOf(_currentPage, _totalPages)
-                                  : '$_currentPage',
-                              style: theme.textTheme.labelMedium?.copyWith(
-                                color: chromeFg,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Text(
-                              '($progressPercent%)',
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                color: theme.colorScheme.primary,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                            const SizedBox(width: 6),
-                            Expanded(
-                              child: Slider(
-                                min: 1,
-                                max: _totalPages > 1
-                                    ? _totalPages.toDouble()
-                                    : 1,
-                                value: _currentPage
-                                    .clamp(
-                                      1,
-                                      _totalPages > 1 ? _totalPages : 1,
-                                    )
-                                    .toDouble(),
-                                onChanged: _totalPages > 1
-                                    ? (val) {
-                                        final page = val.round();
-                                        setState(() {
-                                          _currentPage = page;
-                                          if (page > _maxReachedPage) {
-                                            _maxReachedPage = page;
-                                          }
-                                        });
-                                      }
-                                    : null,
-                                onChangeEnd: _totalPages > 1
-                                    ? (val) {
-                                        _pdfController.goToPage(
-                                          pageNumber: val.round(),
-                                        );
-                                      }
-                                    : null,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
+                  ],
                 ),
-              ],
+              ),
             ),
           ),
-        ),
-        ),
         );
       },
     );

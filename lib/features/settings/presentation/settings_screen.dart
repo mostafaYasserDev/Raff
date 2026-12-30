@@ -1,41 +1,29 @@
-import 'dart:io';
-
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:raff/core/l10n/app_strings.dart';
-import 'package:raff/core/theme/app_colors.dart';
 import 'package:raff/core/theme/app_theme.dart';
 import 'package:raff/core/theme/reading_mode.dart';
-import 'package:raff/core/utils/file_utils.dart';
-import 'package:raff/core/widgets/raff_logo.dart';
+import 'package:raff/core/widgets/adaptive_shell.dart';
+import 'package:raff/core/widgets/raff_ui.dart';
 import 'package:raff/data/repositories/settings_repository.dart';
-import 'package:raff/features/library/services/cover_generator_service.dart';
-import 'package:raff/features/library/services/pdf_import_service.dart';
-import 'package:raff/features/reader/services/focus_mode_service.dart';
+import 'package:raff/features/settings/presentation/settings_subpages.dart';
 
-class SettingsScreen extends ConsumerStatefulWidget {
+/// Clean Al-Ribat / Apple iOS Settings Hub:
+/// - Top card: Local encrypted `.raff` backup hub + Support Raff
+/// - Compact segmented App Theme switcher: Light / Dark / Auto
+///   (decoupled from PDF book-page lighting inside Reading & Pages!)
+/// - Calm inset-grouped category rows pushing dedicated sub-pages.
+class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
 
-  @override
-  ConsumerState<SettingsScreen> createState() => _SettingsScreenState();
-}
-
-class _SettingsScreenState extends ConsumerState<SettingsScreen> {
-  int _cacheBytes = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    _loadCacheSize();
-  }
-
-  Future<void> _loadCacheSize() async {
-    final bytes = await ref.read(coverGeneratorProvider).cacheSizeBytes();
-    if (mounted) setState(() => _cacheBytes = bytes);
+  void _open(BuildContext context, Widget page) {
+    HapticFeedback.selectionClick();
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => page));
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final s = AppStrings.of(context);
     final theme = Theme.of(context);
     final settings = ref.watch(settingsProvider);
@@ -47,366 +35,169 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           s.navSettings,
           style: theme.textTheme.headlineMedium?.copyWith(
             fontFeatures: AppTheme.swashFeatures,
+            fontWeight: FontWeight.w800,
           ),
         ),
       ),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(14, 6, 14, 40),
+        padding: EdgeInsets.fromLTRB(
+          16,
+          6,
+          16,
+          AdaptiveShell.bottomClearance(context),
+        ),
         children: [
-          _SectionTitle(s.appearance),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(s.themePalette, style: theme.textTheme.titleSmall),
-                  const SizedBox(height: 10),
-                  SegmentedButton<AppThemePalette>(
-                    showSelectedIcon: false,
-                    segments: [
-                      ButtonSegment(
-                        value: AppThemePalette.paper,
-                        label: Text(s.modeLight),
-                      ),
-                      ButtonSegment(
-                        value: AppThemePalette.sepia,
-                        label: Text(s.modeSepia),
-                      ),
-                      ButtonSegment(
-                        value: AppThemePalette.dark,
-                        label: Text(s.modeDark),
-                      ),
-                    ],
-                    selected: {settings.themePalette},
-                    onSelectionChanged: (sel) =>
-                        notifier.setThemePalette(sel.first),
+          // 1. Top Local Encrypted Backup Hub + Support Card
+          InsetGroupedCard(
+            children: [
+              InkWell(
+                onTap: () => _open(context, const BackupAndSyncSettingsPage()),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 14,
                   ),
-                  const SizedBox(height: 16),
-                  Text(s.accentColor, style: theme.textTheme.titleSmall),
-                  const SizedBox(height: 10),
-                  Row(
+                  child: Row(
                     children: [
-                      Expanded(
-                        child: _AccentChip(
-                          label: s.accentWood,
-                          color: AppColors.warmWood,
-                          selected:
-                              settings.accentChoice == AppAccentChoice.wood,
-                          onTap: () =>
-                              notifier.setAccentChoice(AppAccentChoice.wood),
+                      Container(
+                        width: 46,
+                        height: 46,
+                        decoration: BoxDecoration(
+                          color: theme.colorScheme.primary,
+                          shape: BoxShape.circle,
+                        ),
+                        child: Icon(
+                          Icons.shield_outlined,
+                          color: theme.colorScheme.onPrimary,
+                          size: 24,
                         ),
                       ),
-                      const SizedBox(width: 10),
+                      const SizedBox(width: 13),
                       Expanded(
-                        child: _AccentChip(
-                          label: s.accentInk,
-                          color: AppColors.inkBlue,
-                          selected:
-                              settings.accentChoice == AppAccentChoice.ink,
-                          onTap: () =>
-                              notifier.setAccentChoice(AppAccentChoice.ink),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  Text(s.language, style: theme.textTheme.titleSmall),
-                  const SizedBox(height: 10),
-                  SegmentedButton<String>(
-                    showSelectedIcon: false,
-                    segments: [
-                      ButtonSegment(value: 'ar', label: Text(s.arabic)),
-                      ButtonSegment(value: 'en', label: Text(s.english)),
-                    ],
-                    selected: {settings.localeCode},
-                    onSelectionChanged: (sel) => notifier.setLocale(sel.first),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 18),
-          _SectionTitle(s.storageAndPrivacy),
-          Card(
-            child: Column(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(14, 14, 14, 8),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(s.sourceModeTitle, style: theme.textTheme.titleSmall),
-                      const SizedBox(height: 6),
-                      RadioGroup<LibrarySourceMode>(
-                        groupValue: settings.sourceMode,
-                        onChanged: (v) {
-                          if (v != null) notifier.setSourceMode(v);
-                        },
                         child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            RadioListTile<LibrarySourceMode>(
-                              contentPadding: EdgeInsets.zero,
-                              value: LibrarySourceMode.manual,
-                              title: Text(s.sourceManual),
-                              subtitle: Text(s.sourceManualDesc),
+                            Text(
+                              s.localBackupHubTitle,
+                              style: theme.textTheme.titleSmall?.copyWith(
+                                fontWeight: FontWeight.w800,
+                              ),
                             ),
-                            RadioListTile<LibrarySourceMode>(
-                              contentPadding: EdgeInsets.zero,
-                              value: LibrarySourceMode.singleFolder,
-                              title: Text(s.sourceSingleFolder),
-                              subtitle: Text(s.sourceSingleFolderDesc),
-                            ),
-                            RadioListTile<LibrarySourceMode>(
-                              contentPadding: EdgeInsets.zero,
-                              value: LibrarySourceMode.fullDevice,
-                              title: Text(s.sourceFullDevice),
-                              subtitle: Text(s.sourceFullDeviceDesc),
+                            const SizedBox(height: 2),
+                            Text(
+                              s.localBackupHubSubtitle,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
                             ),
                           ],
                         ),
                       ),
-                    ],
-                  ),
-                ),
-                if (settings.sourceMode == LibrarySourceMode.singleFolder) ...[
-                  const Divider(),
-                  ListTile(
-                    leading: Icon(
-                      Icons.folder_outlined,
-                      color: theme.colorScheme.secondary,
-                    ),
-                    title: Text(s.dedicatedFolderLabel),
-                    subtitle: Text(
-                      settings.dedicatedFolderPath ?? s.notSelected,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    trailing: TextButton(
-                      onPressed: () async {
-                        final path = await ref
-                            .read(pdfImportServiceProvider)
-                            .pickDedicatedFolder();
-                        if (path != null && mounted) {
-                          final res = await ref
-                              .read(pdfImportServiceProvider)
-                              .scanDirectory(path);
-                          if (!context.mounted) return;
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text(
-                                s.booksAddedWithSkipped(
-                                  res.added,
-                                  res.skippedByFilter,
-                                ),
-                              ),
-                            ),
-                          );
-                        }
-                      },
-                      child: Text(s.edit),
-                    ),
-                  ),
-                ],
-                const Divider(),
-                Padding(
-                  padding: const EdgeInsets.all(14),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(s.importModeTitle, style: theme.textTheme.titleSmall),
-                      const SizedBox(height: 8),
-                      SegmentedButton<BookImportMode>(
-                        showSelectedIcon: false,
-                        segments: [
-                          ButtonSegment(
-                            value: BookImportMode.reference,
-                            label: Text(s.importModeRef),
-                          ),
-                          ButtonSegment(
-                            value: BookImportMode.copy,
-                            label: Text(s.importModeCopy),
-                          ),
-                        ],
-                        selected: {settings.importMode},
-                        onSelectionChanged: (sel) =>
-                            notifier.setImportMode(sel.first),
+                      Icon(
+                        Icons.chevron_right_rounded,
+                        color: theme.colorScheme.onSurfaceVariant,
                       ),
                     ],
                   ),
                 ),
-                const Divider(),
-                ListTile(
-                  leading: const Icon(Icons.cleaning_services_outlined),
-                  title: Text(s.clearCoverCache),
-                  subtitle: Text(
-                    FileUtils.formatBytes(_cacheBytes, isArabic: s.isArabic),
-                  ),
-                  onTap: () async {
-                    await ref.read(coverGeneratorProvider).clearCache();
-                    await _loadCacheSize();
-                    if (!context.mounted) return;
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text(s.cacheCleared)),
-                    );
-                  },
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 18),
-          _SectionTitle(s.importFilters),
-          Card(
-            child: Column(
-              children: [
-                SwitchListTile(
-                  title: Text(s.filterMinSize),
-                  subtitle: Text(s.filterMinSizeValue(settings.filterMinSizeMb)),
-                  value: settings.filterMinSizeEnabled,
-                  onChanged: notifier.setFilterMinSizeEnabled,
-                ),
-                if (settings.filterMinSizeEnabled)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 14),
-                    child: Slider(
-                      min: 0.5,
-                      max: 10.0,
-                      divisions: 19,
-                      label: '${settings.filterMinSizeMb.toStringAsFixed(1)} MB',
-                      value: settings.filterMinSizeMb,
-                      onChanged: notifier.setFilterMinSizeMb,
-                    ),
-                  ),
-                const Divider(),
-                SwitchListTile(
-                  title: Text(s.filterMinPages),
-                  subtitle: Text(s.filterMinPagesValue(settings.filterMinPages)),
-                  value: settings.filterMinPagesEnabled,
-                  onChanged: notifier.setFilterMinPagesEnabled,
-                ),
-                if (settings.filterMinPagesEnabled)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 14),
-                    child: Slider(
-                      min: 5,
-                      max: 100,
-                      divisions: 19,
-                      label: '${settings.filterMinPages}',
-                      value: settings.filterMinPages.toDouble(),
-                      onChanged: (v) => notifier.setFilterMinPages(v.round()),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 18),
-          _SectionTitle(s.readingDefaults),
-          Card(
-            child: Column(
-              children: [
-                SwitchListTile(
-                  title: Text(s.organicHighlights),
-                  subtitle: Text(s.organicHighlightsDesc),
-                  value: settings.organicHighlightsEnabled,
-                  onChanged: notifier.setOrganicHighlightsEnabled,
-                ),
-                const Divider(),
-                SwitchListTile(
-                  title: Text(s.showTopProgressStrip),
-                  subtitle: Text(s.showTopProgressStripDesc),
-                  value: settings.showTopProgressStrip,
-                  onChanged: notifier.setShowTopProgressStrip,
-                ),
-                const Divider(),
-                SwitchListTile(
-                  title: Text(s.keepScreenAwake),
-                  value: settings.keepScreenAwake,
-                  onChanged: notifier.setKeepScreenAwake,
-                ),
-                const Divider(),
-                SwitchListTile(
-                  title: Text(s.focusModeDnd),
-                  subtitle: Text(s.focusModeDndDesc),
-                  value: settings.focusDndEnabled,
-                  onChanged: (v) async {
-                    if (v && Platform.isAndroid) {
-                      final granted = await FocusModeService.hasDndPermission();
-                      if (!granted) {
-                        await FocusModeService.openDndSettings();
-                      }
-                    }
-                    await notifier.setFocusDndEnabled(v);
-                  },
-                ),
-                const Divider(),
-                Padding(
-                  padding: const EdgeInsets.all(14),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(s.readingDirection,
-                          style: theme.textTheme.titleSmall),
-                      const SizedBox(height: 8),
-                      SegmentedButton<BookReadingDirection>(
-                        showSelectedIcon: false,
-                        segments: [
-                          ButtonSegment(
-                            value: BookReadingDirection.rtl,
-                            label: Text(s.directionRtl),
-                          ),
-                          ButtonSegment(
-                            value: BookReadingDirection.ltr,
-                            label: Text(s.directionLtr),
-                          ),
-                        ],
-                        selected: {settings.defaultReadingDirection},
-                        onSelectionChanged: (sel) =>
-                            notifier.setDefaultReadingDirection(sel.first),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 18),
-          _SectionTitle(s.aboutApp),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      const RaffLogo(size: 56, variant: RaffLogoVariant.icon),
-                      const SizedBox(width: 14),
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            s.appName,
-                            style: theme.textTheme.titleLarge?.copyWith(
-                              fontFeatures: AppTheme.swashFeatures,
-                            ),
-                          ),
-                          Text('v0.0.1', style: theme.textTheme.bodySmall),
-                        ],
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  Text(s.aboutDescription, style: theme.textTheme.bodyMedium),
-                  const SizedBox(height: 8),
-                  Text(
-                    s.futureFormatsNote,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.secondary,
-                    ),
-                  ),
-                ],
               ),
-            ),
+              const Divider(height: 1, indent: 72),
+              Builder(
+                builder: (btnCtx) => InkWell(
+                  onTap: () =>
+                      showSupportRaffPopover(context, anchorContext: btnCtx),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 12,
+                    ),
+                    child: Row(
+                      children: [
+                        const SquircleIconBadge(
+                          icon: Icons.favorite_rounded,
+                          color: Color(0xFFE25563),
+                          size: 30,
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(
+                            s.supportRaff,
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                        Icon(
+                          Icons.chevron_right_rounded,
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+
+          const SizedBox(height: 14),
+
+          // 2. Segmented App Theme Mode Switch (App Shell ONLY!)
+          _ThemeSegmentedPill(
+            selected: settings.appThemeMode,
+            lightLabel: s.appThemeLight,
+            darkLabel: s.appThemeDark,
+            systemLabel: s.appThemeSystem,
+            onSelected: notifier.setAppThemeMode,
+          ),
+
+          const SizedBox(height: 16),
+
+          // 3. Main Category List
+          InsetGroupedCard(
+            children: [
+              _CategoryRow(
+                icon: Icons.palette_rounded,
+                iconColor: const Color(0xFF5A56D6),
+                title: s.catAppearance,
+                subtitle: s.catAppearanceDesc,
+                onTap: () => _open(context, const AppearanceSettingsPage()),
+              ),
+              const Divider(height: 1, indent: 64),
+              _CategoryRow(
+                icon: Icons.menu_book_rounded,
+                iconColor: const Color(0xFF317852),
+                title: s.catReading,
+                subtitle: s.catReadingDesc,
+                onTap: () => _open(context, const ReadingSettingsPage()),
+              ),
+              const Divider(height: 1, indent: 64),
+              _CategoryRow(
+                icon: Icons.folder_rounded,
+                iconColor: const Color(0xFF8C5D3B),
+                title: s.catStorage,
+                subtitle: s.catStorageDesc,
+                onTap: () =>
+                    _open(context, const StorageAndFiltersSettingsPage()),
+              ),
+              const Divider(height: 1, indent: 64),
+              _CategoryRow(
+                icon: Icons.sync_lock_rounded,
+                iconColor: const Color(0xFF3A79B8),
+                title: s.catBackup,
+                subtitle: s.catBackupDesc,
+                onTap: () => _open(context, const BackupAndSyncSettingsPage()),
+              ),
+              const Divider(height: 1, indent: 64),
+              _CategoryRow(
+                icon: Icons.info_outline_rounded,
+                iconColor: const Color(0xFF6B6560),
+                title: s.catAbout,
+                subtitle: s.catAboutDesc,
+                onTap: () => _open(context, const AboutRaffPage()),
+              ),
+            ],
           ),
         ],
       ),
@@ -414,70 +205,155 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   }
 }
 
-class _SectionTitle extends StatelessWidget {
-  const _SectionTitle(this.text);
-  final String text;
+class _ThemeSegmentedPill extends StatelessWidget {
+  const _ThemeSegmentedPill({
+    required this.selected,
+    required this.lightLabel,
+    required this.darkLabel,
+    required this.systemLabel,
+    required this.onSelected,
+  });
+
+  final AppThemeMode selected;
+  final String lightLabel;
+  final String darkLabel;
+  final String systemLabel;
+  final ValueChanged<AppThemeMode> onSelected;
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsetsDirectional.fromSTEB(4, 4, 4, 8),
-      child: Text(
-        text,
-        style: Theme.of(context).textTheme.titleSmall?.copyWith(
-              fontWeight: FontWeight.w700,
-              color: Theme.of(context).colorScheme.primary,
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final items = [
+      (AppThemeMode.light, lightLabel, Icons.wb_sunny_outlined),
+      (AppThemeMode.dark, darkLabel, Icons.dark_mode_outlined),
+      (AppThemeMode.system, systemLabel, Icons.brightness_auto_rounded),
+    ];
+
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainer,
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Row(
+        children: [
+          for (final (mode, label, icon) in items)
+            Expanded(
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () {
+                  if (mode != selected) {
+                    HapticFeedback.selectionClick();
+                    onSelected(mode);
+                  }
+                },
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 220),
+                  curve: Curves.easeOutCubic,
+                  padding: const EdgeInsets.symmetric(vertical: 9),
+                  decoration: BoxDecoration(
+                    color: mode == selected
+                        ? theme.colorScheme.surface
+                        : Colors.transparent,
+                    borderRadius: BorderRadius.circular(14),
+                    boxShadow: mode == selected
+                        ? [
+                            BoxShadow(
+                              color: Colors.black.withValues(
+                                alpha: isDark ? 0.34 : 0.08,
+                              ),
+                              blurRadius: 6,
+                              offset: const Offset(0, 2),
+                            ),
+                          ]
+                        : null,
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        icon,
+                        size: 16,
+                        color: mode == selected
+                            ? theme.colorScheme.primary
+                            : theme.colorScheme.onSurfaceVariant,
+                      ),
+                      const SizedBox(width: 5),
+                      Text(
+                        label,
+                        style: theme.textTheme.labelLarge?.copyWith(
+                          fontWeight: mode == selected
+                              ? FontWeight.w800
+                              : FontWeight.w600,
+                          color: mode == selected
+                              ? theme.colorScheme.onSurface
+                              : theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             ),
+        ],
       ),
     );
   }
 }
 
-class _AccentChip extends StatelessWidget {
-  const _AccentChip({
-    required this.label,
-    required this.color,
-    required this.selected,
+class _CategoryRow extends StatelessWidget {
+  const _CategoryRow({
+    required this.icon,
+    required this.iconColor,
+    required this.title,
+    required this.subtitle,
     required this.onTap,
   });
 
-  final String label;
-  final Color color;
-  final bool selected;
+  final IconData icon;
+  final Color iconColor;
+  final String title;
+  final String subtitle;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return InkWell(
-      borderRadius: BorderRadius.circular(12),
       onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(12),
-          color: selected
-              ? color.withValues(alpha: 0.14)
-              : theme.colorScheme.surfaceContainer,
-          border: Border.all(
-            color: selected ? color : theme.colorScheme.outline,
-            width: selected ? 1.5 : 0.9,
-          ),
-        ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
         child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Container(
-              width: 14,
-              height: 14,
-              decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-            ),
-            const SizedBox(width: 8),
-            Text(
-              label,
-              style: theme.textTheme.labelLarge?.copyWith(
-                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+            SquircleIconBadge(icon: icon, color: iconColor, size: 38),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
               ),
+            ),
+            const SizedBox(width: 6),
+            Icon(
+              Icons.chevron_right_rounded,
+              color: theme.colorScheme.onSurfaceVariant,
             ),
           ],
         ),

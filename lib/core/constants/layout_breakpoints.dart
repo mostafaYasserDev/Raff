@@ -16,9 +16,9 @@ class LayoutBreakpoints {
 
   /// Calculates responsive book grid column count for phones and tablets.
   static int gridColumns(double width) {
-    if (width >= 1100) return 5;
-    if (width >= 820) return 4;
-    if (width >= 560) return 3;
-    return 2;
+    if (width >= 1100) return 6;
+    if (width >= 820) return 5;
+    if (width >= 560) return 4;
+    return 3;
   }
 }
