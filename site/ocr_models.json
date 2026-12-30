@@ -25,7 +25,7 @@
       "descEn": "Full FP16 weights for archival classical typography",
       "fileName": "waraqa-v1.onnx",
       "sizeBytes": 24262301,
-      "url": "https://raffapp.pages.dev/models/waraqa-v1.onnx",
+      "url": "https://huggingface.co/ieasybooks-org/waraqa/resolve/main/models/v1.onnx",
       "fallbackUrl": "https://huggingface.co/ieasybooks-org/waraqa/resolve/main/models/v1.onnx",
       "sha256": "4b365feb518204c465543c94174d839234c07d3f00444d1ed9b7d963ee3b65d5"
     }
