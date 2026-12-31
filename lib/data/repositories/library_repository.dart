@@ -333,6 +333,61 @@ class LibraryRepository {
     );
   }
 
+  Future<void> updateHighlightMeta({
+    required int id,
+    String? colorHex,
+    String? note,
+    bool updateNote = false,
+  }) async {
+    await (_db.update(_db.highlights)..where((t) => t.id.equals(id))).write(
+      HighlightsCompanion(
+        colorHex: colorHex != null ? Value(colorHex) : const Value.absent(),
+        note: updateNote
+            ? Value(note?.trim().isEmpty == true ? null : note?.trim())
+            : const Value.absent(),
+      ),
+    );
+  }
+
+  Future<void> updateHighlightGeometry({
+    required int id,
+    String? selectedText,
+    String? rectsJson,
+    String? strokesJson,
+  }) async {
+    await (_db.update(_db.highlights)..where((t) => t.id.equals(id))).write(
+      HighlightsCompanion(
+        selectedText: selectedText != null
+            ? Value(selectedText.trim())
+            : const Value.absent(),
+        rectsJson: rectsJson != null ? Value(rectsJson) : const Value.absent(),
+        strokesJson: strokesJson != null
+            ? Value(strokesJson)
+            : const Value.absent(),
+      ),
+    );
+  }
+
+  Future<void> upsertHighlight(Highlight h) async {
+    await _db
+        .into(_db.highlights)
+        .insertOnConflictUpdate(
+          HighlightsCompanion.insert(
+            id: Value(h.id),
+            bookId: h.bookId,
+            pageNumber: h.pageNumber,
+            selectedText: h.selectedText,
+            colorHex: Value(h.colorHex),
+            note: Value(h.note),
+            highlightType: Value(h.highlightType),
+            rectsJson: Value(h.rectsJson),
+            strokesJson: Value(h.strokesJson),
+            isOrganic: Value(h.isOrganic),
+            createdAt: Value(h.createdAt),
+          ),
+        );
+  }
+
   Future<void> clearAllCoverPaths() async {
     await _db
         .update(_db.books)

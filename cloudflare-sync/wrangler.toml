@@ -1,0 +1,8 @@
+name = "raff-sync"
+main = "src/index.ts"
+compatibility_date = "2025-10-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "raff-sync-db"
+database_id = "f4a28ac1-25a0-4102-869b-3e6cc788fa42"

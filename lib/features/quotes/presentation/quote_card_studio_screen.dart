@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:file_picker/file_picker.dart';
@@ -70,6 +69,7 @@ class _QuoteCardStudioScreenState extends ConsumerState<QuoteCardStudioScreen> {
   List<Rect> _clipRelativeRects = const [];
   bool _loadingClip = false;
   bool _runningOcr = false;
+  bool _showOptionsTray = false;
   bool _exporting = false;
   Color? _coverHue;
 
@@ -189,9 +189,14 @@ class _QuoteCardStudioScreenState extends ConsumerState<QuoteCardStudioScreen> {
   Future<void> _runOfflineOcr({bool highlightedOnly = true}) async {
     if (_runningOcr || _clipBytes == null) return;
     final s = AppStrings.of(context);
-    final ocrState = ref.read(ocrModelManagerProvider);
+    // Await disk check so an already-downloaded model NEVER shows the download
+    // sheet on the first tap!
+    final resolvedPath = await ref
+        .read(ocrModelManagerProvider.notifier)
+        .ensureInstalledPath();
+    if (!mounted) return;
 
-    if (!ocrState.isReady) {
+    if (resolvedPath == null) {
       await showModalBottomSheet<void>(
         context: context,
         showDragHandle: true,
@@ -228,7 +233,7 @@ class _QuoteCardStudioScreenState extends ConsumerState<QuoteCardStudioScreen> {
           .read(waraqaOcrServiceProvider)
           .recognizeClipPng(
             pngBytes: _clipBytes!,
-            modelPath: ocrState.installedPath!,
+            modelPath: resolvedPath,
             highlightRects: highlightedOnly ? _clipRelativeRects : null,
           );
       if (!mounted) return;
@@ -395,6 +400,8 @@ class _QuoteCardStudioScreenState extends ConsumerState<QuoteCardStudioScreen> {
     final s = AppStrings.of(context);
     final theme = Theme.of(context);
     final spec = QuoteCardThemeSpec.resolve(_themeId, coverHue: _coverHue);
+    // Warm OCR model state immediately when studio opens.
+    ref.watch(ocrModelManagerProvider);
 
     final themeLabels = [
       (QuoteCardThemeId.paper, s.modeLight, const Color(0xFFF6F1E7)),
@@ -432,24 +439,48 @@ class _QuoteCardStudioScreenState extends ConsumerState<QuoteCardStudioScreen> {
             child: Center(
               child: SingleChildScrollView(
                 padding: const EdgeInsets.all(20),
-                child: RepaintBoundary(
-                  key: _cardBoundaryKey,
-                  child: QuoteCardWidget(
-                    mode: _mode,
-                    themeSpec: spec,
-                    aspect: _aspect,
-                    quoteText: _quoteText,
-                    bookTitle: _bookTitle,
-                    author: _author,
-                    pageNumber: widget.pageNumber,
-                    clipBytes: _clipBytes,
-                    isLoadingClip: _loadingClip,
-                    useSwash: _useSwash,
-                    showPageNumber: _showPageNumber,
-                    showHighlight: _showHighlight,
-                    blurOutsideHighlight: _blurOutside,
-                    highlightColor: AppColors.fromHex(widget.highlightColorHex),
-                    clipRelativeRects: _clipRelativeRects,
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 220),
+                  switchInCurve: Curves.easeOutCubic,
+                  child: Container(
+                    key: ValueKey('preview-${_mode.name}-${_aspect.name}'),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(24),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(
+                            alpha: spec.isDark ? 0.36 : 0.10,
+                          ),
+                          blurRadius: 24,
+                          offset: const Offset(0, 10),
+                        ),
+                      ],
+                    ),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(24),
+                      child: RepaintBoundary(
+                        key: _cardBoundaryKey,
+                        child: QuoteCardWidget(
+                          mode: _mode,
+                          themeSpec: spec,
+                          aspect: _aspect,
+                          quoteText: _quoteText,
+                          bookTitle: _bookTitle,
+                          author: _author,
+                          pageNumber: widget.pageNumber,
+                          clipBytes: _clipBytes,
+                          isLoadingClip: _loadingClip,
+                          useSwash: _useSwash,
+                          showPageNumber: _showPageNumber,
+                          showHighlight: _showHighlight,
+                          blurOutsideHighlight: _blurOutside,
+                          highlightColor: AppColors.fromHex(
+                            widget.highlightColorHex,
+                          ),
+                          clipRelativeRects: _clipRelativeRects,
+                        ),
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -510,7 +541,7 @@ class _QuoteCardStudioScreenState extends ConsumerState<QuoteCardStudioScreen> {
                     const SizedBox(height: 12),
                   ],
 
-                  // 5 curated theme swatches
+                  // 5 curated theme swatches with subtle scale spring
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
@@ -523,18 +554,22 @@ class _QuoteCardStudioScreenState extends ConsumerState<QuoteCardStudioScreen> {
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              AnimatedContainer(
+                              AnimatedScale(
                                 duration: const Duration(milliseconds: 180),
-                                width: 34,
-                                height: 34,
-                                decoration: BoxDecoration(
-                                  color: swatch,
-                                  shape: BoxShape.circle,
-                                  border: Border.all(
-                                    color: _themeId == id
-                                        ? theme.colorScheme.primary
-                                        : Colors.grey.withValues(alpha: 0.30),
-                                    width: _themeId == id ? 2.6 : 1.0,
+                                scale: _themeId == id ? 1.12 : 1.0,
+                                child: AnimatedContainer(
+                                  duration: const Duration(milliseconds: 180),
+                                  width: 32,
+                                  height: 32,
+                                  decoration: BoxDecoration(
+                                    color: swatch,
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                      color: _themeId == id
+                                          ? theme.colorScheme.primary
+                                          : Colors.grey.withValues(alpha: 0.30),
+                                      width: _themeId == id ? 2.6 : 1.0,
+                                    ),
                                   ),
                                 ),
                               ),
@@ -554,47 +589,40 @@ class _QuoteCardStudioScreenState extends ConsumerState<QuoteCardStudioScreen> {
                   ),
                   const SizedBox(height: 12),
 
-                  // Aspect ratio & quick toggles row
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      children: [
-                        SelectablePill(
-                          label: s.isArabic ? 'تلقائي' : 'Auto',
-                          selected: _aspect == QuoteCardAspect.auto,
-                          onTap: () =>
-                              setState(() => _aspect = QuoteCardAspect.auto),
+                  // Zero-clipping balanced control row (progressive disclosure!)
+                  Row(
+                    children: [
+                      // Single cycling aspect button (Auto -> 1:1 -> 9:16)
+                      Expanded(
+                        child: SelectablePill(
+                          label: switch (_aspect) {
+                            QuoteCardAspect.auto =>
+                              s.isArabic ? 'تلقائي' : 'Auto',
+                            QuoteCardAspect.square => '1:1',
+                            QuoteCardAspect.story => '9:16',
+                          },
+                          icon: Icons.aspect_ratio_rounded,
+                          selected: _aspect != QuoteCardAspect.auto,
+                          onTap: () {
+                            HapticFeedback.selectionClick();
+                            setState(() {
+                              _aspect = switch (_aspect) {
+                                QuoteCardAspect.auto => QuoteCardAspect.square,
+                                QuoteCardAspect.square => QuoteCardAspect.story,
+                                QuoteCardAspect.story => QuoteCardAspect.auto,
+                              };
+                            });
+                          },
                         ),
-                        const SizedBox(width: 6),
-                        SelectablePill(
-                          label: '1:1',
-                          selected: _aspect == QuoteCardAspect.square,
-                          onTap: () =>
-                              setState(() => _aspect = QuoteCardAspect.square),
-                        ),
-                        const SizedBox(width: 6),
-                        SelectablePill(
-                          label: '9:16',
-                          selected: _aspect == QuoteCardAspect.story,
-                          onTap: () =>
-                              setState(() => _aspect = QuoteCardAspect.story),
-                        ),
-                        const SizedBox(width: 10),
-                        SelectablePill(
-                          label: s.isArabic ? 'رقم الصفحة' : 'Page #',
-                          selected: _showPageNumber,
-                          onTap: () => setState(
-                            () => _showPageNumber = !_showPageNumber,
-                          ),
-                        ),
-                        if (_mode == QuoteCardMode.clip &&
-                            _clipRelativeRects.isNotEmpty) ...[
-                          const SizedBox(width: 6),
-                          SelectablePill(
+                      ),
+                      const SizedBox(width: 8),
+                      if (_mode == QuoteCardMode.clip &&
+                          _clipRelativeRects.isNotEmpty)
+                        Expanded(
+                          flex: 2,
+                          child: SelectablePill(
                             label: _runningOcr
-                                ? (s.isArabic
-                                      ? 'جاري القراءة...'
-                                      : 'Reading...')
+                                ? (s.isArabic ? 'جاري التفريغ…' : 'Reading…')
                                 : (s.isArabic
                                       ? 'استخراج النص'
                                       : 'Extract text'),
@@ -602,34 +630,78 @@ class _QuoteCardStudioScreenState extends ConsumerState<QuoteCardStudioScreen> {
                             selected: _runningOcr,
                             onTap: _runningOcr ? () {} : _runOfflineOcr,
                           ),
-                          const SizedBox(width: 6),
-                          SelectablePill(
-                            label: s.isArabic ? 'التظليل' : 'Highlight',
-                            icon: Icons.border_color_rounded,
-                            selected: _showHighlight,
-                            onTap: () => setState(
-                              () => _showHighlight = !_showHighlight,
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          SelectablePill(
-                            label: s.isArabic ? 'ضبابي' : 'Blur',
-                            icon: Icons.blur_on_rounded,
-                            selected: _blurOutside,
-                            onTap: () =>
-                                setState(() => _blurOutside = !_blurOutside),
-                          ),
-                        ],
-                        if (_mode == QuoteCardMode.text) ...[
-                          const SizedBox(width: 6),
-                          SelectablePill(
+                        )
+                      else
+                        Expanded(
+                          flex: 2,
+                          child: SelectablePill(
                             label: s.isArabic ? 'سواش' : 'Swash',
+                            icon: Icons.auto_awesome_outlined,
                             selected: _useSwash,
-                            onTap: () => setState(() => _useSwash = !_useSwash),
+                            onTap: () {
+                              HapticFeedback.selectionClick();
+                              setState(() => _useSwash = !_useSwash);
+                            },
                           ),
-                        ],
-                      ],
-                    ),
+                        ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: SelectablePill(
+                          label: s.isArabic ? 'خيارات' : 'Options',
+                          icon: Icons.tune_rounded,
+                          selected: _showOptionsTray,
+                          onTap: () {
+                            HapticFeedback.selectionClick();
+                            setState(
+                              () => _showOptionsTray = !_showOptionsTray,
+                            );
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+
+                  // Expandable secondary options tray (zero clipping!)
+                  AnimatedSize(
+                    duration: const Duration(milliseconds: 220),
+                    curve: Curves.easeOutCubic,
+                    child: _showOptionsTray
+                        ? Padding(
+                            padding: const EdgeInsets.only(top: 10),
+                            child: Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: [
+                                SelectablePill(
+                                  label: s.isArabic ? 'رقم الصفحة' : 'Page #',
+                                  selected: _showPageNumber,
+                                  onTap: () => setState(
+                                    () => _showPageNumber = !_showPageNumber,
+                                  ),
+                                ),
+                                if (_mode == QuoteCardMode.clip &&
+                                    _clipRelativeRects.isNotEmpty) ...[
+                                  SelectablePill(
+                                    label: s.isArabic ? 'التظليل' : 'Highlight',
+                                    icon: Icons.border_color_rounded,
+                                    selected: _showHighlight,
+                                    onTap: () => setState(
+                                      () => _showHighlight = !_showHighlight,
+                                    ),
+                                  ),
+                                  SelectablePill(
+                                    label: s.isArabic ? 'ضبابي' : 'Blur',
+                                    icon: Icons.blur_on_rounded,
+                                    selected: _blurOutside,
+                                    onTap: () => setState(
+                                      () => _blurOutside = !_blurOutside,
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          )
+                        : const SizedBox.shrink(),
                   ),
                   const SizedBox(height: 14),
 

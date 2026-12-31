@@ -283,28 +283,45 @@ class HighlightGeometry {
   }
 
   /// Paints a freehand stroke stored as normalized JSON points.
+  /// Supports both legacy single-stroke (`p`) and split multi-stroke (`sp`)
+  /// payloads created by the eraser tool.
   static Path decodeStrokePath(String strokesJson, Rect pageRect) {
     final path = Path();
     try {
       final decoded = jsonDecode(strokesJson) as Map<String, dynamic>;
-      final points = decoded['p'] as List<dynamic>? ?? const [];
-      for (int i = 0; i < points.length; i++) {
-        final pt = points[i] as Map<String, dynamic>;
-        final x = pageRect.left + (pt['x'] as num).toDouble() * pageRect.width;
-        final y = pageRect.top + (pt['y'] as num).toDouble() * pageRect.height;
-        if (i == 0) {
-          path.moveTo(x, y);
-        } else {
-          final prev = points[i - 1] as Map<String, dynamic>;
-          final px =
-              pageRect.left + (prev['x'] as num).toDouble() * pageRect.width;
-          final py =
-              pageRect.top + (prev['y'] as num).toDouble() * pageRect.height;
-          path.quadraticBezierTo(px, py, (px + x) * 0.5, (py + y) * 0.5);
+      final multi = decoded['sp'] as List<dynamic>?;
+      if (multi != null) {
+        for (final rawStroke in multi) {
+          _appendStroke(
+            path,
+            rawStroke as List<dynamic>? ?? const [],
+            pageRect,
+          );
         }
+      } else {
+        final points = decoded['p'] as List<dynamic>? ?? const [];
+        _appendStroke(path, points, pageRect);
       }
     } catch (_) {}
     return path;
+  }
+
+  static void _appendStroke(Path path, List<dynamic> points, Rect pageRect) {
+    for (int i = 0; i < points.length; i++) {
+      final pt = points[i] as Map<String, dynamic>;
+      final x = pageRect.left + (pt['x'] as num).toDouble() * pageRect.width;
+      final y = pageRect.top + (pt['y'] as num).toDouble() * pageRect.height;
+      if (i == 0) {
+        path.moveTo(x, y);
+      } else {
+        final prev = points[i - 1] as Map<String, dynamic>;
+        final px =
+            pageRect.left + (prev['x'] as num).toDouble() * pageRect.width;
+        final py =
+            pageRect.top + (prev['y'] as num).toDouble() * pageRect.height;
+        path.quadraticBezierTo(px, py, (px + x) * 0.5, (py + y) * 0.5);
+      }
+    }
   }
 
   static double decodeStrokeWidth(String strokesJson, Rect pageRect) {

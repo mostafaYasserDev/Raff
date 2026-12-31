@@ -30,6 +30,21 @@ class AppSettings {
     this.customBookOrder = const [],
     this.pinnedBookIds = const {},
     this.readLaterBookIds = const {},
+    this.readerBrightness = 1.0,
+    this.readerContrast = 1.0,
+    this.enabledFormats = const {'pdf', 'epub'},
+    this.reflowFontSize = 18.0,
+    this.reflowLineHeight = 1.75,
+    this.reflowHorizontalPadding = 22.0,
+    this.paperPageTurnEnabled = false,
+    this.readingStatsJson,
+    this.yearlyGoalBooks = 0,
+    this.syncKey,
+    this.syncServerUrl = 'https://raff-sync.moustafa0yasser123.workers.dev',
+    this.lastCloudSyncIso,
+    this.autoCloudSyncEnabled = true,
+    this.lastCloudSyncBytes = 0,
+    this.lastCloudSyncVersion = 0,
   });
 
   final String localeCode;
@@ -69,6 +84,21 @@ class AppSettings {
   final List<int> customBookOrder;
   final Set<int> pinnedBookIds;
   final Set<int> readLaterBookIds;
+  final double readerBrightness;
+  final double readerContrast;
+  final Set<String> enabledFormats;
+  final double reflowFontSize;
+  final double reflowLineHeight;
+  final double reflowHorizontalPadding;
+  final bool paperPageTurnEnabled;
+  final String? readingStatsJson;
+  final int yearlyGoalBooks;
+  final String? syncKey;
+  final String syncServerUrl;
+  final String? lastCloudSyncIso;
+  final bool autoCloudSyncEnabled;
+  final int lastCloudSyncBytes;
+  final int lastCloudSyncVersion;
 
   AppSettings copyWith({
     String? localeCode,
@@ -98,6 +128,22 @@ class AppSettings {
     List<int>? customBookOrder,
     Set<int>? pinnedBookIds,
     Set<int>? readLaterBookIds,
+    double? readerBrightness,
+    double? readerContrast,
+    Set<String>? enabledFormats,
+    double? reflowFontSize,
+    double? reflowLineHeight,
+    double? reflowHorizontalPadding,
+    bool? paperPageTurnEnabled,
+    String? readingStatsJson,
+    int? yearlyGoalBooks,
+    String? syncKey,
+    bool clearSyncKey = false,
+    String? syncServerUrl,
+    String? lastCloudSyncIso,
+    bool? autoCloudSyncEnabled,
+    int? lastCloudSyncBytes,
+    int? lastCloudSyncVersion,
   }) {
     return AppSettings(
       localeCode: localeCode ?? this.localeCode,
@@ -132,6 +178,22 @@ class AppSettings {
       customBookOrder: customBookOrder ?? this.customBookOrder,
       pinnedBookIds: pinnedBookIds ?? this.pinnedBookIds,
       readLaterBookIds: readLaterBookIds ?? this.readLaterBookIds,
+      readerBrightness: readerBrightness ?? this.readerBrightness,
+      readerContrast: readerContrast ?? this.readerContrast,
+      enabledFormats: enabledFormats ?? this.enabledFormats,
+      reflowFontSize: reflowFontSize ?? this.reflowFontSize,
+      reflowLineHeight: reflowLineHeight ?? this.reflowLineHeight,
+      reflowHorizontalPadding:
+          reflowHorizontalPadding ?? this.reflowHorizontalPadding,
+      paperPageTurnEnabled: paperPageTurnEnabled ?? this.paperPageTurnEnabled,
+      readingStatsJson: readingStatsJson ?? this.readingStatsJson,
+      yearlyGoalBooks: yearlyGoalBooks ?? this.yearlyGoalBooks,
+      syncKey: clearSyncKey ? null : (syncKey ?? this.syncKey),
+      syncServerUrl: syncServerUrl ?? this.syncServerUrl,
+      lastCloudSyncIso: lastCloudSyncIso ?? this.lastCloudSyncIso,
+      autoCloudSyncEnabled: autoCloudSyncEnabled ?? this.autoCloudSyncEnabled,
+      lastCloudSyncBytes: lastCloudSyncBytes ?? this.lastCloudSyncBytes,
+      lastCloudSyncVersion: lastCloudSyncVersion ?? this.lastCloudSyncVersion,
     );
   }
 }
@@ -167,6 +229,21 @@ class SettingsRepository {
   static const _kCustomBookOrder = 'custom_book_order';
   static const _kPinnedBookIds = 'pinned_book_ids';
   static const _kReadLaterBookIds = 'read_later_book_ids';
+  static const _kReaderBrightness = 'reader_brightness';
+  static const _kReaderContrast = 'reader_contrast';
+  static const _kEnabledFormats = 'enabled_formats';
+  static const _kReflowFontSize = 'reflow_font_size';
+  static const _kReflowLineHeight = 'reflow_line_height';
+  static const _kReflowPadding = 'reflow_horizontal_padding';
+  static const _kPaperPageTurn = 'paper_page_turn_enabled';
+  static const _kReadingStatsJson = 'reading_stats_json';
+  static const _kYearlyGoalBooks = 'yearly_goal_books';
+  static const _kSyncKey = 'cloud_sync_key';
+  static const _kSyncServerUrl = 'cloud_sync_server_url';
+  static const _kLastCloudSyncIso = 'cloud_last_sync_iso';
+  static const _kAutoCloudSync = 'cloud_auto_sync_enabled';
+  static const _kLastCloudSyncBytes = 'cloud_last_sync_bytes';
+  static const _kLastCloudSyncVersion = 'cloud_last_sync_version';
 
   AppSettings load() {
     return AppSettings(
@@ -213,6 +290,40 @@ class SettingsRepository {
           .map(int.tryParse)
           .whereType<int>()
           .toSet(),
+      readerBrightness: (_prefs.getDouble(_kReaderBrightness) ?? 1.0).clamp(
+        0.40,
+        1.35,
+      ),
+      readerContrast: (_prefs.getDouble(_kReaderContrast) ?? 1.0).clamp(
+        0.65,
+        1.50,
+      ),
+      enabledFormats: (() {
+        final saved = _prefs.getStringList(_kEnabledFormats);
+        if (saved == null || saved.isEmpty) return const {'pdf', 'epub'};
+        return saved.map((e) => e.toLowerCase()).toSet();
+      })(),
+      reflowFontSize: (_prefs.getDouble(_kReflowFontSize) ?? 18.0).clamp(
+        13.0,
+        32.0,
+      ),
+      reflowLineHeight: (_prefs.getDouble(_kReflowLineHeight) ?? 1.75).clamp(
+        1.25,
+        2.4,
+      ),
+      reflowHorizontalPadding: (_prefs.getDouble(_kReflowPadding) ?? 22.0)
+          .clamp(10.0, 48.0),
+      paperPageTurnEnabled: _prefs.getBool(_kPaperPageTurn) ?? false,
+      readingStatsJson: _prefs.getString(_kReadingStatsJson),
+      yearlyGoalBooks: _prefs.getInt(_kYearlyGoalBooks) ?? 0,
+      syncKey: _prefs.getString(_kSyncKey),
+      syncServerUrl:
+          _prefs.getString(_kSyncServerUrl) ??
+          'https://raff-sync.moustafa0yasser123.workers.dev',
+      lastCloudSyncIso: _prefs.getString(_kLastCloudSyncIso),
+      autoCloudSyncEnabled: _prefs.getBool(_kAutoCloudSync) ?? true,
+      lastCloudSyncBytes: _prefs.getInt(_kLastCloudSyncBytes) ?? 0,
+      lastCloudSyncVersion: _prefs.getInt(_kLastCloudSyncVersion) ?? 0,
     );
   }
 
@@ -256,6 +367,33 @@ class SettingsRepository {
         _kReadLaterBookIds,
         s.readLaterBookIds.map((e) => e.toString()).toList(growable: false),
       ),
+      _prefs.setDouble(_kReaderBrightness, s.readerBrightness),
+      _prefs.setDouble(_kReaderContrast, s.readerContrast),
+      _prefs.setStringList(
+        _kEnabledFormats,
+        s.enabledFormats.toList(growable: false),
+      ),
+      _prefs.setDouble(_kReflowFontSize, s.reflowFontSize),
+      _prefs.setDouble(_kReflowLineHeight, s.reflowLineHeight),
+      _prefs.setDouble(_kReflowPadding, s.reflowHorizontalPadding),
+      _prefs.setBool(_kPaperPageTurn, s.paperPageTurnEnabled),
+      if (s.readingStatsJson == null)
+        _prefs.remove(_kReadingStatsJson)
+      else
+        _prefs.setString(_kReadingStatsJson, s.readingStatsJson!),
+      _prefs.setInt(_kYearlyGoalBooks, s.yearlyGoalBooks),
+      if (s.syncKey == null)
+        _prefs.remove(_kSyncKey)
+      else
+        _prefs.setString(_kSyncKey, s.syncKey!),
+      _prefs.setString(_kSyncServerUrl, s.syncServerUrl),
+      if (s.lastCloudSyncIso == null)
+        _prefs.remove(_kLastCloudSyncIso)
+      else
+        _prefs.setString(_kLastCloudSyncIso, s.lastCloudSyncIso!),
+      _prefs.setBool(_kAutoCloudSync, s.autoCloudSyncEnabled),
+      _prefs.setInt(_kLastCloudSyncBytes, s.lastCloudSyncBytes),
+      _prefs.setInt(_kLastCloudSyncVersion, s.lastCloudSyncVersion),
     ]);
   }
 }
@@ -369,6 +507,68 @@ class SettingsNotifier extends Notifier<AppSettings> {
 
   Future<void> setLastHighlightColorHex(String hex) =>
       _update(state.copyWith(lastHighlightColorHex: hex));
+
+  Future<void> setReaderBrightness(double value) =>
+      _update(state.copyWith(readerBrightness: value.clamp(0.40, 1.35)));
+
+  Future<void> setReaderContrast(double value) =>
+      _update(state.copyWith(readerContrast: value.clamp(0.65, 1.50)));
+
+  Future<void> toggleEnabledFormat(String formatKey) {
+    final next = Set<String>.from(state.enabledFormats);
+    if (next.contains(formatKey)) {
+      // Never allow disabling ALL formats (keep at least one active)
+      if (next.length > 1) next.remove(formatKey);
+    } else {
+      next.add(formatKey);
+    }
+    return _update(state.copyWith(enabledFormats: Set.unmodifiable(next)));
+  }
+
+  Future<void> setReflowFontSize(double value) =>
+      _update(state.copyWith(reflowFontSize: value.clamp(13.0, 32.0)));
+
+  Future<void> setReflowLineHeight(double value) =>
+      _update(state.copyWith(reflowLineHeight: value.clamp(1.25, 2.4)));
+
+  Future<void> setReflowHorizontalPadding(double value) =>
+      _update(state.copyWith(reflowHorizontalPadding: value.clamp(10.0, 48.0)));
+
+  Future<void> setPaperPageTurnEnabled(bool value) =>
+      _update(state.copyWith(paperPageTurnEnabled: value));
+
+  Future<void> setReadingStatsJson(String json) =>
+      _update(state.copyWith(readingStatsJson: json));
+
+  Future<void> setYearlyGoalBooks(int goal) =>
+      _update(state.copyWith(yearlyGoalBooks: goal < 0 ? 0 : goal));
+
+  Future<void> setSyncKey(String? key) => _update(
+    key == null || key.trim().isEmpty
+        ? state.copyWith(clearSyncKey: true)
+        : state.copyWith(syncKey: key.trim().toUpperCase()),
+  );
+
+  Future<void> setSyncServerUrl(String url) =>
+      _update(state.copyWith(syncServerUrl: url.trim()));
+
+  Future<void> setLastCloudSyncIso(String iso) =>
+      _update(state.copyWith(lastCloudSyncIso: iso));
+
+  Future<void> setAutoCloudSyncEnabled(bool value) =>
+      _update(state.copyWith(autoCloudSyncEnabled: value));
+
+  Future<void> recordCloudSyncMeta({
+    required String iso,
+    required int sizeBytes,
+    required int version,
+  }) => _update(
+    state.copyWith(
+      lastCloudSyncIso: iso,
+      lastCloudSyncBytes: sizeBytes,
+      lastCloudSyncVersion: version,
+    ),
+  );
 
   Future<void> applyRestoredSettings(AppSettings next) => _update(next);
 }

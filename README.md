@@ -4,14 +4,14 @@
 
 # رفّ — Raff
 
-**قارئ كتب PDF مجاني 100%، هادئ، خفيف، وبلا إعلانات أو تتبّع.**
+**قارئ كتب مجاني 100%، هادئ، خفيف، وبلا إعلانات أو تتبّع.**
 
-[![Release](https://img.shields.io/badge/version-v0.0.2--beta-7B4F32?style=flat-square)](https://github.com/mostafaYasserDev/Raff/releases/tag/v0.0.2)
+[![Release](https://img.shields.io/badge/version-v0.0.3--beta-7B4F32?style=flat-square)](https://github.com/mostafaYasserDev/Raff/releases/tag/v0.0.3)
 [![Website](https://img.shields.io/badge/Website-raffapp.pages.dev-1E344D?style=flat-square)](https://raffapp.pages.dev/)
 [![Flutter](https://img.shields.io/badge/Flutter-3.47-5D7FA8?style=flat-square&logo=flutter&logoColor=white)](https://flutter.dev)
 [![Platform](https://img.shields.io/badge/Platform-Android%20%7C%20iOS%20%7C%20Linux-C48A5C?style=flat-square)](#التحميل)
 
-[الموقع الرسمي](https://raffapp.pages.dev/) • [التحميل](#-التحميل) • [المميزات](#-المميزات-الرئيسية) • [خارطة الطريق الجماعية](#-خارطة-الطريق-الجماعية-roadmap) • [دليل التصميم](docs/DESIGN_SYSTEM.md) • [English Summary](#-english-summary)
+[الموقع الرسمي](https://raffapp.pages.dev/) • [التحميل](#-التحميل) • [الجديد في v0.0.3](#-الجديد-في-v003-beta) • [المميزات](#-المميزات-الرئيسية) • [الخصوصية](https://raffapp.pages.dev/privacy.html) • [الدعم](https://raffapp.pages.dev/support.html) • [دستور الهندسة](AGENTS.md) • [English Summary](#-english-summary)
 
 </div>
 
@@ -19,108 +19,105 @@
 
 ## عن **رفّ**
 
-**رفّ (Raff)** تطبيق قارئ كتب PDF مصمّم بعناية ليضع الكتاب في الواجهة الأولى، بواجهة بسيطة مريحة للعين وأداء سريع وخفيف يعمل بسلاسة على **الهواتف الضعيفة والقديمة والحديثة والأجهزة اللوحية (Tablets)**، بدون إنترنت (**Offline-First**)، وبدون أي إعلانات أو اشتراكات أو تتبّع.
+**رفّ (Raff)** تطبيق قارئ كتب مصمّم بعناية ليضع الكتاب في الواجهة الأولى، بواجهة هادئة مريحة للعين (**Telegram + Apple iOS**) وأداء سريع وخفيف يعمل بسلاسة على **الهواتف الضعيفة والحديثة والأجهزة اللوحية (Tablets)**، بدون إنترنت (**Offline-First**)، وبلا أي إعلانات أو اشتراكات أو تتبّع.
 
 ---
 
 ## 📥 التحميل
 
-الإصدار التجريبي الثاني **`v0.0.2`** متوفر عبر [الموقع الرسمي](https://raffapp.pages.dev/) أو [صفحة الإصدارات في GitHub](https://github.com/mostafaYasserDev/Raff/releases/tag/v0.0.2):
+الإصدار التجريبي الثالث **`v0.0.3`** متوفر عبر [الموقع الرسمي](https://raffapp.pages.dev/) أو [صفحة الإصدارات في GitHub](https://github.com/mostafaYasserDev/Raff/releases/tag/v0.0.3):
 
 | الملف | الأجهزة المناسبة |
 |---|---|
-| `raff-v0.0.2-arm64-v8a.apk` | **معظم الهواتف الحديثة** (64-bit) — *الخيار الموصى به* |
-| `raff-v0.0.2-armeabi-v7a.apk` | **الهواتف الأقدم أو الضعيفة** (32-bit) |
-| `raff-v0.0.2-x86_64.apk` | المحاكيات وبعض الأجهزة اللوحية بمعمارية x86 |
+| `raff-v0.0.3-arm64-v8a.apk` | **معظم الهواتف الحديثة** (64-bit) — *الخيار الموصى به* |
+| `raff-v0.0.3-armeabi-v7a.apk` | **الهواتف الأقدم أو الضعيفة** (32-bit) |
+| `raff-v0.0.3-x86_64.apk` | المحاكيات وبعض الأجهزة اللوحية بمعمارية x86 |
 
 ---
 
-## ✨ المميزات الرئيسية (حتى `v0.0.2`)
+## 🆕 الجديد في `v0.0.3` (Beta)
 
-- **مجاني 100% بلا إعلانات ولا تتبّع (Offline-First)** وبخط **ثمانية (`Thmanyah Sans`)** مع السواش.
-- **مظهر التطبيق وإضاءة صفحات الكتاب:** مظهر التطبيق مستقل (`فاتح / داكن / تلقائي`)، بينما إضاءة صفحات الكتاب داخل القارئ (`ورقي / سيبيا / ليلي`)، مع لونين مميزين (**بني خشبي / أزرق حبري**).
-- **دعم العربية (`RTL`) والإنجليزية (`LTR`)** وواجهات متجاوبة للهواتف والتابلتس (وضع صفحتين متقابلتين).
-- **محرّك التظليل الذكي (`PdfLineDetector`):**
-  - فلترة شواذ الـ OCR ودمج السطور المتداخلة (`Pass 2 Vertical Fusion`) حتى لا تنقسم السطور العربية المشكّلة.
-  - دعم **الكتب المصوّرة بدون OCR** عبر **Otsu Horizontal & Vertical Projection** وحماية ضد خداع العلامات المائية النصية (مثل `Twitter: @...`).
-  - **الالتصاق على مستوى الكلمة** لتظليل كلمتين أو نصف سطر أو سطر ونصف بدقة.
-  - **التحديد المؤقت الاحترافي** بالضغط المطوّل في وضع القراءة العادي على جميع الكتب، مع شريط فوري للتظليل أو الملاحظة أو النسخ.
-  - أداة قلم موحّدة تضم **Checkbox «تظليل حر»**، **عجلة ألوان `HSV`**، و**النمط المتعرّج اليدوي (اختياري)**.
-- **القراءة:** قص الهوامش البيضاء، النقر المباشر على الصفحة لإخفاء/إظهار الأشرطة، شريط النسبة العلوي، اقتراح حفظ أقصى صفحة عند الخروج، البحث النصي، الفهرس، والعلامات المرجعية.
-- **المكتبة والتنظيم:** مجموعات/رفوف، تحديد متعدد، خيارا الحذف الصريحان (من التطبيق / من الهاتف)، فحص مجلد واحد أو الجهاز بالكامل، وفلاتر الاستيراد (الحجم / عدد الصفحات).
+- **دعم صيغ الكتب والمستندات المتعدّدة (بلا تضخيم APK):**
+  - `EPUB 2/3`، `DOCX` (قراءة فقط)، `TXT` (`UTF-8 / Windows-1256`)، `Markdown`، `FB2 / FB2.ZIP`، و`CBZ`.
+  - تحكّم كامل للمستخدم من الإعدادات في الصيغ المقبولة (`enabledFormats` — الافتراضي: `PDF` و`EPUB`).
+  - قارئ موحّد `ReflowReaderScreen` وقارئ مصوّر `ComicReaderScreen` مع ضبط الخط والهوامش وتباعد الأسطر و`RTL/LTR`.
+- **تأثير تقليب الصفحات الورقي ثلاثي الأبعاد (`PaperPageTurnItem`):** خيار إضافي في القراءة الأفقية عبر GPU (60fps) يدعم `RTL/LTR` وظل الطيّة عبر `PDF` و`Reflow` و`CBZ`.
+- **تطوير التظليل وأدوات القارئ:**
+  - **النقر المباشر على أي تظليل** لتعديل لونه أو ملاحظته أو إنشاء بطاقة اقتباس أو حذفه مع تراجع 3 ثوانٍ.
+  - **ممحاة للتظليل الحرّ والآلي (محو كلمةً بكلمة)** عبر `HighlightEraser`.
+  - **النقر المزدوج والسحب (`DoubleTapGestureTracker`)** لبدء التظليل الآلي فورًا باللمس أو القلم الإلكتروني.
+  - **السطوع والتباين + مؤقت النوم وراحة العين:** مصفوفة `ColorFilter` فوق أوضاع الإضاءة، إشعار قبل انتهاء الوقت بدقيقة، ونافذة هادئة بخيارات إغلاق/تمديد/تجاهل مع إغلاق تلقائي بعد 15 ثانية.
+  - **وضع ملء الشاشة التلقائي داخل القارئ** (`immersiveSticky`) وإخفاء شريط الساعة والبطارية أثناء القراءة مع دائرة نسبة مدمجة.
+- **استوديو بطاقات الاقتباس + OCR عربي أوفلاين («ورقة»):**
+  - **تصدير `PNG` حادّ الحواف ومعتم تمامًا** (القصّ والظل خارج `RepaintBoundary`).
+  - **القصاصة الورقية (`Image Clip Card`)** كوضع افتراضي للكتب المصوّرة مع خيارَي إظهار **`التظليل`** وتمويه **`ضبابي`** ودمج السطور المتتالية (`HighlightMergeHelper`).
+  - **قراءة النصوص العربية أوفلاين بمحرّك «ورقة» (`Apache-2.0`):** تنزيل عند الطلب عبر `ocr_models.json` مع تحقّق مغلق `SHA-256` واستخراج **النص المظلّل فقط** مرتبًا `RTL`.
+- **النسخ الاحتياطي المدمج المشفّر (`.raff` v2) والمزامنة السحابية الاختيارية:**
+  - صيغة `.raff` v2 مضغوطة ومشفّرة محليًا بـ `Argon2id` (19 MiB، دورتان داخل `Isolate.run`) + `XChaCha20-Poly1305` + `AAD` + حدّ أمان `16 MB`.
+  - مزامنة **Zero-Knowledge** اختيارية وتلقائية عبر **Cloudflare Worker + D1** بدون بريد أو كلمة مرور، مع **رمز QR** لربط الأجهزة.
+- **إحصائيات قراءة هادئة (`ReadingStatsPage`):** وقت القراءة اليومي، عدد الصفحات، السلسلة، أعمدة آخر 7 أيام، وهدف سنوي اختياري.
+- **دعم 8 لغات دولية (`ARB` / `flutter gen-l10n`):** العربية، الإنجليزية، الألمانية، الفرنسية، الإسبانية، التركية، الإندونيسية، والبرتغالية (وفق معيار Flutter 3.29+/3.47 الحديث دون `synthetic-package`).
+- **تبسيط إعدادات القراءة + مدير مجلدات الكتب:**
+  - كبسولات هادئة وقابلة للتمدّد بأسلوب Apple Books في كلٍّ من قارئ PDF وقارئ الكتب الرقمية.
+  - مدير مجلدات الكتب (`BookFoldersPage`) مع نقل آمن للملفات دون فقدان العلامات أو التظليلات.
+- **الخصوصية والدعم والصفحة التعريفية:**
+  - إضافة صفحة **سياسة الخصوصية** داخل التطبيق (`PrivacyPolicyPage`) وتحديثها على الموقع ([privacy.html](https://raffapp.pages.dev/privacy.html)) بما يطابق الأذونات الفعلية (مع إزالة إذن `ACCESS_NOTIFICATION_POLICY` غير المستخدم).
+  - إنشاء صفحة دعم مستقلّة ([support.html](https://raffapp.pages.dev/support.html)) وربط زر «ادعم استمرار رفّ» بها.
+  - تحديث صفحة «عن التطبيق» داخل الإعدادات (`v0.0.3-beta`).
+- **جودة المعمارية والانضباط الهندسي:**
+  - تفكيك الملفات العملاقة إلى **مكتبات Dart مستقلة 100%** بـ `import` صريح دون `part`/`part of` يدوي (الاستثناء الوحيد: Drift `app_database*.dart`).
+  - توثيق دستور المشروع في [**`AGENTS.md`**](AGENTS.md) بالاستناد إلى `Effective Dart` و`Flutter Architecture Guide` و`Riverpod 3` و`Drift` و`OWASP MASVS` و`age-encryption`.
 
 ---
 
-## 🗺️ خارطة الطريق الجماعية (Roadmap)
+## ✨ المميزات الرئيسية
 
-هذا القسم مخصّص لتنظيم العمل بين أعضاء الفريق. راجع [**دليل التصميم ودستور الهندسة (`docs/DESIGN_SYSTEM.md`)**](docs/DESIGN_SYSTEM.md) قبل البدء بأي ميزة.
+- **المكتبة والرفّ الواقعي:**
+  - شريط تنقّل عائم بخمس خانات (`الرفّ • المفضلة • (+) • العلامات • الإعدادات`).
+  - مُستعرض «أقرأ الآن» القابل للسحب + فرز «المضاف حديثًا» + شبكة 3 أعمدة مضغوطة.
+  - **رفّ كعوب الكتب الواقعي (`SpineShelfView`):** 6 أنماط قابلة للاختيار (لَوْن الغلاف، سلسلة الكتّان، طيف الغلاف، **التجليد التراثي المشرّب بالغلاف**، الأرشيف الورقي، نصف القماش) مع كتاب مواجه وفيزياء ميل وانتقال سلس.
+  - **الترتيب الحرّ وتثبيت الكتب (`Drag & Drop`)** + القراءة لاحقًا + مشاركة مباشرة للكتاب + السحب للتحديث (`Pull-to-Refresh`) بفلاتر عرض غير مدمّرة.
+- **التظليل الذكي (`PdfLineDetector`):**
+  - يدعم الكتب النصية والكتب المصوّرة بدون OCR عبر **Otsu Horizontal & Vertical Projection**، مع حماية من العلامات المائية النصية والتصاق على مستوى الكلمة.
+  - أداة قلم موحّدة (تظليل حر + عجلة ألوان `HSV` + النمط المتعرّج الاختياري) وممحاة كلمةً بكلمة.
+- **فصل المظهر عن إضاءة الكتاب:**
+  - مظهر التطبيق (`فاتح / داكن / تلقائي`) مستقل تمامًا عن إضاءة صفحات القارئ (`ورقي / سيبيا / ليلي`).
+- **الخط والهوية البصرية:**
+  - خط **ثمانية (`Thmanyah Sans`)** مُضمّن محليًا مع السواش `swsh` وتصميم هادئ بطابع **Telegram + Apple iOS**.
 
-### طريقة العمل وحجز الميزات
-- **دلالة الحالات:**
-  - `⬜ لم تبدأ` — متاحة لأي مساهم.
-  - `🟡 قيد العمل` — اكتب اسمك بجانب الميزة وافتح فرعًا (`feat/<feature-name>`).
-  - `✅ مكتملة` — غيّر الحالة بعد دمج الـ PR واجتياز `flutter analyze` و `flutter test`.
-- **قاعدة المعاينة السريعة:** شغّل معاينة لينكس بحجم الموبايل (`flutter run -d linux`) بعد أي تعديل لتوفير وقت البناء.
+---
 
-### الأساسيات المنجزة (`v0.0.1`)
-- `✅ مكتملة` — قارئ PDF سريع ومجاني (`pdfrx` / PDFium) على Android / iOS / Linux — **المسؤول:** مصطفى
-- `✅ مكتملة` — محرّك التظليل الذكي (`PdfLineDetector`: OCR + غير OCR + حماية العلامات المائية + الالتصاق بالكلمة) — **المسؤول:** مصطفى
-- `✅ مكتملة` — التحديد المؤقت الاحترافي الموحّد + التظليل الحر + عجلة الألوان + النمط المتعرّج — **المسؤول:** مصطفى
-- `✅ مكتملة` — الهوية البصرية الكاملة (`assets/brand/`) والموقع الرسمي (`raffapp.pages.dev`) — **المسؤول:** مصطفى
+## 🗺️ خارطة الطريق القادمة
 
-### 📚 الجديد في `v0.0.2`
-- `✅ مكتملة` — **شريط التنقل العائم بخمس خانات** (`الرفّ • المفضلة • (+) • العلامات • الإعدادات`) مع زر إضافة دائري بارز وشاشة مفضلة مستقلة — **المسؤول:** مصطفى
-- `✅ مكتملة` — **مُستعرض «أقرأ الآن» القابل للسحب** لآخر 6 كتب مقروءة مع أزرار تنقّل ونقاط تفاعلية + فرز افتراضي «المضاف حديثًا» + شبكة 3 أعمدة مضغوطة — **المسؤول:** مصطفى
-- `✅ مكتملة` — **رفّ كعوب الكتب الواقعي (`SpineShelfView`):** 6 أنماط قابلة للاختيار من الإعدادات (لَوْن الغلاف كافتراضي، سلسلة الكتّان، طيف الغلاف، **التجليد التراثي المشرّب بالغلاف والأربطة البارزة ورقعة العنوان المذهّبة**، الأرشيف الورقي، نصف القماش) — **المسؤول:** مصطفى
-- `✅ مكتملة` — **معمارية الرفّ الخشبي وفيزياء الكتب:** خلفية عمق، جوانب متصلة باللوح الخشبي، كتاب مواجه عند أول ضغطة، ميل فيزيائي (`arcsin`)، انتقال سلس بين الرفوف، ورصّ متتابع للكتب الجديدة — **المسؤول:** مصطفى
-- `✅ مكتملة` — **الترتيب الحرّ وتثبيت الكتب (`Drag & Drop Reorder`):** ضغطة مطوّلة خفيفة (`240ms`) + `Listener` على مستوى اللوحة + لقطة ثابتة ومنطقة سكون (`16px` Hysteresis) + تمرير تلقائي عند الحواف + حماية الكتب المثبّتة — **المسؤول:** مصطفى
-- `✅ مكتملة` — **فصل مظهر التطبيق عن إضاءة صفحات الكتاب:** وضع `فاتح / داكن / تلقائي` لواجهة التطبيق مستقلًا عن إضاءة صفحات القارئ (`ورقي / سيبيا / ليلي`) — **المسؤول:** مصطفى
-- `✅ مكتملة` — **إعادة تصميم الإعدادات كفئات رئيسية وصفحات فرعية** على طراز «الرباط» / iOS مع إظهار/إخفاء الأغلفة وحفظ طريقة العرض والفرز وتأكيد تنظيف ذاكرة الأغلفة — **المسؤول:** مصطفى
-- `✅ مكتملة` — **صيغة النسخ الاحتياطي المخصّصة والمشفّرة (`.raff` v1):** وفق معيار `OWASP` و`age-encryption` (`Argon2id` + `XChaCha20-Poly1305` + `AAD` للترويسة + `Fail Closed` ودمج آمن عبر `contentHash`) — **المسؤول:** مصطفى
-- `✅ مكتملة` — **تحسين الاستيراد والتراجع وإزالة وضع التركيز:** فحص أسرع قابل للإيقاف، تخطي الملفات المفهرسة، نظام `PendingDeletionController` للتراجع الحقيقي خلال 3 ثوانٍ، تحسين نافذة الفهرس والتظليلات، وإزالة وضع التركيز/DND للاكتفاء بالنقر المباشر على الصفحة — **المسؤول:** مصطفى
-- `✅ مكتملة` — **السحب للتحديث (`Pull-to-Refresh`) وفلتر العرض الحيّ** (تطبيق فلاتر الحجم والصفحات بأمان دون حذف البيانات) + إزالة خيار المرجع/النسخ من قائمة `+` (يبقى في الإعدادات وافتراضيه المرجع) + فتح روابط الدعم مباشرةً على `https://raffapp.pages.dev/#support` — **المسؤول:** مصطفى
+- `⬜ لم تبدأ` — تخزين `syncKey` داخل `flutter_secure_storage` (Keystore / Keychain) بدل `SharedPreferences`.
+- `⬜ لم تبدأ` — نقل تحليل `EPUB/DOCX/FB2` و`PdfLineDetector` وبثّ `CBZ` بالكامل إلى `Isolate.run` + LRU cache.
+- `⬜ لم تبدأ` — لغات إضافية مقترحة (**الأوردية `ur`**, **الفارسية `fa`**, **اليابانية `ja`**, **الهولندية `nl`**).
+- `⬜ لم تبدأ` — ذكاء اصطناعي اختياري (BYOK — مفتاح شخصي مثل Groq) للتلخيص والشرح وبطاقات المراجعة.
+- `⬜ لم تبدأ` — تجهيز التوقيع الرسمي والنشر على **Google Play** واختبار **iOS**.
 
-### 🎨 إعادة تصميم الواجهة والتفاعل والأنيميشن (طابع Telegram + Apple iOS)
-- `✅ مكتملة` — بناء `AppDesignTokens` ومكتبة المكونات (`InsetGroupedCard`, `SquircleIconBadge`, `SelectablePill`, `SoftActionButton`, `CircularCheckToggle`, `EdgeFadeHorizontalList`, `AppSheetHeader`) — **المسؤول:** مصطفى
-- `✅ مكتملة` — استبدال `SnackBar` الخام بـ `appSnack(...)` مع زر **`تراجع`** (مهلة 3 ثوانٍ) عند حذف كتاب (إزالة أو حذف نهائي من الهاتف)/علامة/تظليل — **المسؤول:** مصطفى
-- `✅ مكتملة` — استبدال نوافذ `AlertDialog` المفاجئة بقوائم سياقية أنيقة (`showAnchoredMenu` / `showAnchoredPopover`) — **المسؤول:** مصطفى
-- `✅ مكتملة` — إضافة الأنيميشن البصري الممتع في كل التفاصيل (`PressableScale` مع `HapticFeedback`, `StaggeredEntrance`, `AnimatedSize` / `AnimatedSwitcher`, ومنحنيات `springOut` / `easeOut`) — **المسؤول:** مصطفى
-- `✅ مكتملة` — إعادة تصميم شاشة المكتبة، المجموعات، القوائم المنبثقة، العلامات، والإعدادات بالمكونات الجديدة — **المسؤول:** مصطفى
-- `✅ مكتملة` — تحسين الشرائط المنزلقة لتعتمد مسودة محلية وتُحفظ عند `onChangeEnd` لضمان 60fps — **المسؤول:** مصطفى
+---
 
-### 🔘 أزرار وميزات سريعة للمكتبة والكتب
-- `✅ مكتملة` — زر وقائمة **«القراءة لاحقًا»** لحفظ أي كتاب بنقرة واحدة والوصول إليه بسرعة — **المسؤول:** مصطفى
-- `✅ مكتملة` — **زر مشاركة مباشرة للكتاب** لإرسال ملف الـ PDF أو بياناته عبر قائمة المشاركة في النظام — **المسؤول:** مصطفى
+## 🏗️ البنية المعمارية
 
-### 💬 مشاركة الاقتباسات (Quote Sharing) — للكتب النصية والمصوّرة
-- `✅ مكتملة` — **مُولّد بطاقة اقتباس بصرية (`QuoteCardStudioScreen`)** للكتب النصية والـ OCR (خط ثمانية بالسواش + اسم الكتاب والمؤلف + رقم الصفحة + شعار رفّ + 5 سمات + 3 نسب أبعاد) وتصدير/مشاركة كـ `PNG` بدقة `3x` — **المسؤول:** مصطفى
-- `✅ مكتملة` — **حل الكتب المصوّرة بدون OCR — القصاصة الورقية (`Image Clip Card`):** قص منطقة التظليل مباشرةً من صفحة الـ PDF بدقة عالية (كوضع افتراضي) مع خيار إظهار **`التظليل`** وتمويه **`ضبابي`** لما خارج التظليل + دمج السطور المتتالية (`HighlightMergeHelper`) — **المسؤول:** مصطفى
-- `✅ مكتملة` — **تحويل القصاصة إلى نص قابل للتعديل أوفلاين (محرّك «ورقة» — `Apache-2.0`):** تنزيل عند الطلب عبر `ocr_models.json` من `raffapp.pages.dev` (مع رابط احتياطي من Hugging Face وفحص `SHA-256`)، واستخراج **النص المظلّل فقط** مرتبًا `RTL` مع خيار «قراءة القصاصة كاملة» وتعديل النص قبل التحويل لبطاقة نصّية — **المسؤول:** مصطفى
-
-### 📖 تحسينات القارئ وإدارة المجلدات (بعد `v0.0.2` — قيد التجهيز للإصدار القادم)
-- `✅ مكتملة` — وضع ملء الشاشة التلقائي داخل القارئ (`immersiveSticky`) وإخفاء شريط الساعة والبطارية أثناء القراءة مع دائرة نسبة مدمجة بدل الشريط العلوي — **المسؤول:** مصطفى
-- `✅ مكتملة` — إصلاح صلاحية فحص ملفات Android (`MANAGE_EXTERNAL_STORAGE`) وإضافة **مدير مجلدات الكتب (`BookFoldersPage`)** لتصفّح المجلدات ونقل الكتب بينها بأمان — **المسؤول:** مصطفى
-
-### 🤖 الذكاء الاصطناعي الاختياري (BYOK — مفتاح مجاني مثل Groq)
-- `⬜ لم تبدأ` — إعدادات مفتاح API شخصي (**Groq** / مزوّدات متوافقة مع OpenAI) يُحفظ محليًا ومشفّرًا على جهاز المستخدم فقط — **المسؤول:** —
-- `⬜ لم تبدأ` — تلخيص صفحة أو فصل أو مجموعة تظليلات — **المسؤول:** —
-- `⬜ لم تبدأ` — شرح فقرة غامضة أو إعراب/معنى كلمة عربية صعبة من داخل التحديد المؤقت — **المسؤول:** —
-- `⬜ لم تبدأ` — توليد أسئلة مراجعة وبطاقات استذكار (`Flashcards`) من التظليلات — **المسؤول:** —
-- `⬜ لم تبدأ` — وضع «اسأل الكتاب» حول الصفحات التي يقرؤها المستخدم — **المسؤول:** —
-
-### 🖍️ تطوير القارئ وصيغ الكتب
-- `⬜ لم تبدأ` — النقر المباشر على أي تظليل داخل الصفحة لتعديل لونه أو ملاحظته أو حذفه (`pointHitsAnnotation`) — **المسؤول:** —
-- `⬜ لم تبدأ` — أداة ممحاة للتظليل الحر — **المسؤول:** —
-- `⬜ لم تبدأ` — تحكم مخصّص في السطوع والتباين داخل القارئ + مؤقت نوم/راحة للعين — **المسؤول:** —
-- `⬜ لم تبدأ` — دعم صيغ الكتب والروايات الإضافية (**EPUB** و **TXT**) — **المسؤول:** —
-- `⬜ لم تبدأ` — تأثير تقليب الصفحات الورقي كخيار إضافي في القراءة الأفقية — **المسؤول:** —
-
-### 📊 الإحصائيات والتصدير والنسخ الاحتياطي والنشر
-- `⬜ لم تبدأ` — تصدير التظليلات والملاحظات إلى **Markdown / Obsidian / PDF** — **المسؤول:** —
-- `⬜ لم تبدأ` — المزامنة السحابية الاختيارية لملف **`.raff`** المشفّر (**Google Drive / WebDAV**) — **المسؤول:** —
-- `⬜ لم تبدأ` — إحصائيات قراءة هادئة (وقت القراءة اليومي، عدد الصفحات، سلسلة القراءة، وهدف سنوي اختياري) — **المسؤول:** —
-- `⬜ لم تبدأ` — توحيد ملفات الترجمة (`ARB`) وإضافة لغات أخرى — **المسؤول:** —
-- `⬜ لم تبدأ` — تجهيز النشر الرسمي على **Google Play** (مع الالتزام بإزالة `AD_ID` وعدم إضافة أي تتبّع) واختبار **iOS** — **المسؤول:** —
+```text
+lib/
+├── core/                 # نظام التصميم، الثوابت، الثيم، الأدوات، والمكوّنات المشتركة
+├── data/                 # قاعدة بيانات Drift والمستودعات (LibraryRepository, SettingsRepository)
+├── features/             # تقسيم Feature-First بمكتبات Dart مستقلة:
+│   ├── bookmarks/        # العلامات المرجعية والتظليلات المحفوظة
+│   ├── library/          # الرفّ الواقعي، الاستيراد، الترتيب الحرّ، وإدارة المجلدات
+│   ├── ocr/              # محرّك «ورقة» ONNX أوفلاين ومدير تنزيل النماذج
+│   ├── quotes/           # استوديو بطاقات الاقتباس والقصاصة الورقية
+│   ├── reader/           # قارئ PDF (pdfrx) + قارئ Reflow الموحّد + قارئ CBZ
+│   ├── settings/         # مركز الإعدادات، الخصوصية، عن التطبيق، ونسخ .raff v2
+│   ├── stats/            # إحصائيات القراءة الهادئة
+│   └── sync/             # مزامنة Cloudflare Zero-Knowledge الاختيارية
+└── l10n/                 # 8 لغات ARB + app_localizations*.dart
+cloudflare-sync/          # Cloudflare Worker + D1 schema
+site/                     # الموقع الرسمي (index.html, support.html, privacy.html)
+docs/                     # DESIGN_SYSTEM.md
+AGENTS.md                 # دستور الهندسة وقواعد المساهمة والوكلاء
+```
 
 ---
 
@@ -134,11 +131,12 @@ flutter pub get
 dart run build_runner build
 
 # 3. بوابة التحقق
-dart format lib test
+dart format --output=none --set-exit-if-changed lib test
 flutter analyze --no-pub
 flutter test --no-pub
+grep -rnE "^part( of)? " lib/
 
-# 4. معاينة سريعة على لينكس (موصى بها أثناء التطوير)
+# 4. معاينة سريعة على لينكس
 flutter run -d linux
 
 # 5. بناء ملفات Android Release APK مقسّمة لكل معمارية
@@ -147,11 +145,20 @@ flutter build apk --release --split-per-abi
 
 ---
 
+## ❤️ الدعم والخصوصية
+
+- **الموقع الرسمي:** [raffapp.pages.dev](https://raffapp.pages.dev/)
+- **صفحة الدعم:** [raffapp.pages.dev/support.html](https://raffapp.pages.dev/support.html)
+- **سياسة الخصوصية:** [raffapp.pages.dev/privacy.html](https://raffapp.pages.dev/privacy.html)
+- **التواصل والبلاغات:** [GitHub Issues](https://github.com/mostafaYasserDev/Raff/issues)
+
+---
+
 ## English Summary
 
-**Raff (رفّ)** is a **100% free, ad-free, offline-first PDF book reader** built with Flutter, **PDFium (`pdfrx`)**, **Riverpod**, and **Drift (SQLite)** — crafted to run smoothly across budget, modern, tablet, Android, iOS, and Linux devices.
+**Raff (رفّ)** is a **100% free, ad-free, offline-first book reader** built with Flutter, **PDFium (`pdfrx`)**, **Riverpod 3.5**, and **Drift (SQLite)** — crafted to run smoothly across budget, modern, tablet, Android, iOS, and Linux devices.
 
-- **Website:** https://raffapp.pages.dev/
-- **Downloads (`v0.0.2`):** [GitHub Releases](https://github.com/mostafaYasserDev/Raff/releases/tag/v0.0.2)
-- **Design & Engineering Rules:** [docs/DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md)
-- **Team Roadmap:** See the collaborative checklist above (`⬜ لم تبدأ` • `🟡 قيد العمل` • `✅ مكتملة`) covering the Telegram/iOS UX & motion overhaul, 6 realistic Book-Spine styles (including cover-infused Classic Leather), physics drag-and-drop reorder & pinned books, decoupled Light/Dark/Auto app theme vs reader page lighting, Read Later & direct PDF sharing, pull-to-refresh with live non-destructive filters, custom encrypted `.raff` v1 backups (`Argon2id` + `XChaCha20-Poly1305` + `AAD`), Quote Card Studio (paper-clip default, highlight/blur focus toggles, multi-stroke merging), offline Arabic OCR powered by Waraqa (`Apache-2.0`, highlight-only RTL extraction), reader fullscreen & folder manager, and upcoming items (optional BYOK Groq AI, EPUB/TXT support, Markdown/Obsidian/PDF exports, optional cloud sync, and reading stats).
+- **Latest Beta (`v0.0.3`):** [GitHub Releases](https://github.com/mostafaYasserDev/Raff/releases/tag/v0.0.3)
+- **Website:** https://raffapp.pages.dev/ · **Support:** https://raffapp.pages.dev/support.html · **Privacy:** https://raffapp.pages.dev/privacy.html
+- **Engineering Rules & Design System:** [AGENTS.md](AGENTS.md) · [docs/DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md)
+- **Key Features in `v0.0.3`:** Multi-format pure-Dart reading (`PDF`, `EPUB`, read-only `DOCX`, `TXT`, `Markdown`, `FB2`, `CBZ` with user-controlled enabled formats), optional 3D paper page-turn, direct highlight tap-to-edit, freehand & word-by-word eraser, double-tap-and-drag quick highlight, brightness/contrast & sleep timer, Quote Card Studio with crisp opaque PNG export & paper-clip mode, offline Arabic OCR via Waraqa (`Apache-2.0`, SHA-256 verified, highlight-only RTL extraction), calm reading stats, compact encrypted `.raff` v2 backups (`Argon2id` + `XChaCha20-Poly1305` + `AAD`), optional Cloudflare Worker + D1 Zero-Knowledge sync with QR pairing, 8-language ARB localization (`ar, en, de, fr, es, tr, id, pt`), in-app Privacy Policy & refreshed About page, and standalone modular Dart architecture (zero manual `part`/`part of`).

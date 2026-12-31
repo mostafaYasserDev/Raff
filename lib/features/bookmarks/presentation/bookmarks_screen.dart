@@ -13,7 +13,7 @@ import 'package:raff/data/repositories/library_repository.dart';
 import 'package:raff/features/library/presentation/widgets/book_grid_card.dart';
 import 'package:raff/features/quotes/presentation/quote_card_studio_screen.dart';
 import 'package:raff/features/quotes/services/quote_clip_service.dart';
-import 'package:raff/features/reader/presentation/reader_screen.dart';
+import 'package:raff/features/reader/presentation/book_reader_router.dart';
 
 class SavedScreen extends ConsumerWidget {
   const SavedScreen({super.key});
@@ -125,13 +125,10 @@ class _HighlightsTab extends ConsumerWidget {
                         child: InkWell(
                           borderRadius: BorderRadius.circular(10),
                           onTap: () {
-                            Navigator.of(context).push(
-                              MaterialPageRoute(
-                                builder: (_) => ReaderScreen(
-                                  bookId: item.book.id,
-                                  initialPageOverride: h.pageNumber,
-                                ),
-                              ),
+                            openBookReader(
+                              context,
+                              item.book,
+                              initialPageOverride: h.pageNumber,
                             );
                           },
                           child: Row(
@@ -226,13 +223,10 @@ class _HighlightsTab extends ConsumerWidget {
                       child: InkWell(
                         borderRadius: BorderRadius.circular(10),
                         onTap: () {
-                          Navigator.of(context).push(
-                            MaterialPageRoute(
-                              builder: (_) => ReaderScreen(
-                                bookId: item.book.id,
-                                initialPageOverride: h.pageNumber,
-                              ),
-                            ),
+                          openBookReader(
+                            context,
+                            item.book,
+                            initialPageOverride: h.pageNumber,
                           );
                         },
                         child: Container(
@@ -308,13 +302,10 @@ class _BookmarksTab extends ConsumerWidget {
               child: PressableScale(
                 scale: 0.982,
                 onTap: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) => ReaderScreen(
-                        bookId: item.book.id,
-                        initialPageOverride: bm.pageNumber,
-                      ),
-                    ),
+                  openBookReader(
+                    context,
+                    item.book,
+                    initialPageOverride: bm.pageNumber,
                   );
                 },
                 child: InsetGroupedCard(
@@ -453,13 +444,7 @@ class _FavoritesTab extends ConsumerWidget {
                 final book = books[index];
                 return BookGridCard(
                   book: book,
-                  onTap: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) => ReaderScreen(bookId: book.id),
-                      ),
-                    );
-                  },
+                  onTap: () => openBookReader(context, book),
                   onMorePressed: () {},
                   onMoreAnchorPressed: (anchorCtx) async {
                     final action = await showAnchoredMenu<String>(
@@ -484,11 +469,7 @@ class _FavoritesTab extends ConsumerWidget {
                     );
                     if (action == null || !context.mounted) return;
                     if (action == 'open') {
-                      Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) => ReaderScreen(bookId: book.id),
-                        ),
-                      );
+                      openBookReader(context, book);
                     } else if (action == 'unfavorite') {
                       final repo = ref.read(libraryRepositoryProvider);
                       await repo.toggleFavorite(book.id, book.isFavorite);

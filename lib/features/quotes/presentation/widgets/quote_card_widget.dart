@@ -61,17 +61,10 @@ class QuoteCardWidget extends StatelessWidget {
           end: Alignment.bottomLeft,
           colors: [themeSpec.bgTop, themeSpec.bgBottom],
         ),
-        borderRadius: BorderRadius.circular(24),
+        // Intentionally square & opaque here so RepaintBoundary exports sharp,
+        // full-bleed PNG corners without transparent Telegram/WhatsApp artifacts.
+        // Rounded preview corners & shadow are applied outside RepaintBoundary.
         border: Border.all(color: themeSpec.borderColor, width: 1.0),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(
-              alpha: themeSpec.isDark ? 0.36 : 0.10,
-            ),
-            blurRadius: 24,
-            offset: const Offset(0, 10),
-          ),
-        ],
       ),
       padding: const EdgeInsets.fromLTRB(26, 26, 26, 22),
       child: Column(

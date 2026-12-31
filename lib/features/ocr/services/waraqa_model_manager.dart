@@ -52,6 +52,16 @@ class WaraqaModelManager extends Notifier<OcrDownloadState> {
     return dir;
   }
 
+  /// Ensures disk state is restored before checking readiness (prevents
+  /// first-tap false negatives when opening Quote Card Studio).
+  Future<String?> ensureInstalledPath() async {
+    if (state.isReady && state.installedPath != null) {
+      return state.installedPath;
+    }
+    await _restoreInstalledState();
+    return state.isReady ? state.installedPath : null;
+  }
+
   Future<void> _restoreInstalledState() async {
     final prefs = ref.read(sharedPreferencesProvider);
     final installedId = prefs.getString(_kInstalledId);
@@ -446,10 +456,21 @@ class WaraqaModelManager extends Notifier<OcrDownloadState> {
     _activeClient = null;
   }
 
-  /// Verifies a file's lowercase SHA-256 digest off the UI thread.
+  /// Sanitizes model filenames strictly to prevent path traversal (`../`).
+  static bool isSafeModelFileName(String name) {
+    if (name.isEmpty ||
+        name.contains('..') ||
+        name.contains('/') ||
+        name.contains('\\')) {
+      return false;
+    }
+    return RegExp(r'^[a-zA-Z0-9._-]+$').hasMatch(name);
+  }
+
+  /// Verifies a file's lowercase SHA-256 digest off the UI thread (fail-closed).
   static Future<bool> verifyFileSha256(String path, String expectedHex) async {
-    if (expectedHex.trim().isEmpty) return true;
     final cleanExpected = expectedHex.trim().toLowerCase();
+    if (!RegExp(r'^[a-f0-9]{64}$').hasMatch(cleanExpected)) return false;
     final actual = await Isolate.run(() async {
       final file = File(path);
       if (!await file.exists()) return '';

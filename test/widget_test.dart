@@ -1,5 +1,8 @@
+import 'dart:convert';
+import 'dart:typed_data';
 import 'dart:ui';
 
+import 'package:archive/archive.dart';
 import 'package:drift/drift.dart' hide isNotNull, isNull;
 import 'package:drift/native.dart';
 import 'package:flutter/painting.dart' show HSLColor;
@@ -8,6 +11,7 @@ import 'package:pdfrx/pdfrx.dart';
 import 'package:raff/core/theme/reading_mode.dart';
 import 'package:raff/data/database/app_database.dart';
 import 'package:raff/data/repositories/library_repository.dart';
+import 'package:raff/data/repositories/settings_repository.dart';
 import 'package:raff/features/library/controllers/library_controller.dart';
 import 'package:raff/features/library/presentation/widgets/spine_shelf_view.dart';
 import 'package:raff/features/library/services/cover_color_extractor.dart';
@@ -16,7 +20,23 @@ import 'package:raff/features/ocr/models/ocr_model_info.dart';
 import 'package:raff/features/ocr/services/waraqa_ocr_service.dart';
 import 'package:raff/features/quotes/models/quote_card_theme.dart';
 import 'package:raff/features/quotes/services/quote_clip_service.dart';
+import 'package:raff/features/reader/presentation/widgets/paper_page_turn.dart';
+import 'package:raff/features/stats/services/reading_stats_service.dart';
+import 'package:raff/features/sync/services/raff_cloud_sync_service.dart';
+import 'package:raff/l10n/app_localizations.dart';
+import 'package:raff/features/reader/reflow/models/reflow_document.dart'
+    as reflow;
+import 'package:raff/features/reader/reflow/parsers/book_format_registry.dart';
+import 'package:raff/features/reader/reflow/parsers/cbz_reader_service.dart';
+import 'package:raff/features/reader/reflow/parsers/docx_parser.dart';
+import 'package:raff/features/reader/reflow/parsers/epub_parser.dart';
+import 'package:raff/features/reader/reflow/parsers/fb2_parser.dart';
+import 'package:raff/features/reader/reflow/parsers/markdown_parser.dart';
+import 'package:raff/features/reader/reflow/parsers/txt_parser.dart';
+import 'package:raff/features/reader/services/double_tap_gesture_tracker.dart';
+import 'package:raff/features/reader/services/highlight_eraser.dart';
 import 'package:raff/features/reader/services/highlight_merge_helper.dart';
+import 'package:raff/features/reader/services/reader_color_filter.dart';
 import 'package:raff/features/settings/presentation/book_folders_page.dart';
 import 'package:raff/features/reader/services/highlight_geometry.dart';
 import 'package:raff/features/reader/services/pdf_line_detector.dart';
@@ -576,7 +596,7 @@ void main() {
       iterations: 1,
     );
     final meta = RaffBackupService.inspectHeader(protectedBytes);
-    expect(meta.version, 1);
+    expect(meta.version, 2);
     expect(meta.passphraseProtected, isTrue);
 
     // Missing passphrase rejected immediately
@@ -971,5 +991,559 @@ void main() {
     expect(grouped[0][1].right, closeTo(0.35, 0.001));
     expect(grouped[1].length, 1);
     expect(grouped[1][0].top, closeTo(0.55, 0.001));
+  });
+
+  test('HighlightEraser pointHitsAnnotation matches rects and freehand strokes with tolerance', () {
+    final now = DateTime(2026, 1, 1);
+    final textHl = Highlight(
+      id: 1,
+      bookId: 1,
+      pageNumber: 1,
+      selectedText: 'نص',
+      colorHex: '#F2D06B',
+      highlightType: 'text',
+      rectsJson: '[{"l":0.20,"t":0.30,"r":0.80,"b":0.34,"n":1.0}]',
+      isOrganic: false,
+      createdAt: now,
+    );
+    expect(
+      HighlightEraser.pointHitsAnnotation(
+        normPoint: const Offset(0.50, 0.32),
+        highlight: textHl,
+      ),
+      isTrue,
+    );
+    expect(
+      HighlightEraser.pointHitsAnnotation(
+        normPoint: const Offset(0.50, 0.50),
+        highlight: textHl,
+      ),
+      isFalse,
+    );
+
+    final freeHl = Highlight(
+      id: 2,
+      bookId: 1,
+      pageNumber: 1,
+      selectedText: 'يدوي',
+      colorHex: '#9AD4A6',
+      highlightType: 'freehand',
+      strokesJson: '{"w":0.032,"p":[{"x":0.10,"y":0.20},{"x":0.50,"y":0.20},{"x":0.90,"y":0.20}]}',
+      isOrganic: false,
+      createdAt: now,
+    );
+    expect(
+      HighlightEraser.pointHitsAnnotation(
+        normPoint: const Offset(0.50, 0.21),
+        highlight: freeHl,
+      ),
+      isTrue,
+    );
+    expect(
+      HighlightEraser.pointHitsAnnotation(
+        normPoint: const Offset(0.50, 0.45),
+        highlight: freeHl,
+      ),
+      isFalse,
+    );
+  });
+
+  test('HighlightEraser erases freehand strokes cleanly into sub-strokes', () {
+    const json =
+        '{"w":0.03,"p":[{"x":0.1,"y":0.5},{"x":0.2,"y":0.5},{"x":0.5,"y":0.5},{"x":0.8,"y":0.5},{"x":0.9,"y":0.5}]}';
+    final res = HighlightEraser.eraseFreehandAtPoint(
+      strokesJson: json,
+      normCenter: const Offset(0.5, 0.5),
+      radius: 0.04,
+    );
+    expect(res.changed, isTrue);
+    expect(res.strokesJson, isNotNull);
+    final decoded = HighlightEraser.decodeFreehandStrokes(res.strokesJson);
+    expect(decoded.strokes.length, 2);
+
+    // Erasing everything returns null so the record is deleted
+    final full = HighlightEraser.eraseFreehandAtPoint(
+      strokesJson: '{"w":0.03,"p":[{"x":0.5,"y":0.5},{"x":0.51,"y":0.5}]}',
+      normCenter: const Offset(0.5, 0.5),
+      radius: 0.1,
+    );
+    expect(full.changed, isTrue);
+    expect(full.strokesJson, isNull);
+  });
+
+  test('HighlightEraser erases auto highlights word-by-word without wiping the whole line', () {
+    const rectsJson = '[{"l":0.10,"t":0.20,"r":0.90,"b":0.24,"n":1.0}]';
+    const pageLines = [Rect.fromLTRB(0.10, 0.20, 0.90, 0.24)];
+    const wordsPerLine = [
+      [
+        Rect.fromLTRB(0.10, 0.20, 0.30, 0.24), // word 1
+        Rect.fromLTRB(0.36, 0.20, 0.56, 0.24), // word 2 (to erase)
+        Rect.fromLTRB(0.62, 0.20, 0.90, 0.24), // word 3
+      ],
+    ];
+
+    final res = HighlightEraser.eraseAutoRectsWordByWord(
+      rectsJson: rectsJson,
+      normCenter: const Offset(0.46, 0.22),
+      radius: 0.02,
+      pageLines: pageLines,
+      wordsPerLine: wordsPerLine,
+    );
+    expect(res.changed, isTrue);
+    expect(res.rectsJson, isNotNull);
+    expect(res.remainingRects.length, 2);
+    expect(res.remainingRects[0].right, closeTo(0.30, 0.001));
+    expect(res.remainingRects[1].left, closeTo(0.62, 0.001));
+  });
+
+  test('ReaderColorFilter composes lighting modes with brightness/contrast and formats countdown', () {
+    expect(
+      ReaderColorFilter.composeMatrix(mode: ReadingLightingMode.light),
+      isNull,
+    );
+    final dimmed = ReaderColorFilter.composeMatrix(
+      mode: ReadingLightingMode.light,
+      brightness: 0.7,
+      contrast: 1.2,
+    );
+    expect(dimmed, isNotNull);
+    expect(dimmed!.length, 20);
+    expect(dimmed[0], closeTo(0.84, 0.001));
+
+    final darkBoost = ReaderColorFilter.composeMatrix(
+      mode: ReadingLightingMode.dark,
+      brightness: 0.9,
+      contrast: 1.1,
+    );
+    expect(darkBoost, isNotNull);
+    expect(darkBoost!.length, 20);
+
+    expect(
+      ReaderColorFilter.formatCountdown(const Duration(minutes: 15)),
+      '15:00',
+    );
+    expect(
+      ReaderColorFilter.formatCountdown(const Duration(seconds: 65)),
+      '01:05',
+    );
+    expect(
+      ReaderColorFilter.formatCountdown(
+        const Duration(hours: 1, minutes: 2, seconds: 3),
+      ),
+      '1:02:03',
+    );
+  });
+
+  test('DoubleTapGestureTracker matches quick nearby taps and rejects slow/far taps', () {
+    final tracker = DoubleTapGestureTracker();
+    final t0 = DateTime(2026, 1, 1, 12, 0, 0, 0);
+
+    tracker.recordFirstTap(const Offset(100, 200), t0);
+    expect(
+      tracker.isDoubleTapDown(
+        const Offset(112, 210),
+        t0.add(const Duration(milliseconds: 200)),
+      ),
+      isTrue,
+    );
+    // Consumed after matching
+    expect(
+      tracker.isDoubleTapDown(
+        const Offset(100, 200),
+        t0.add(const Duration(milliseconds: 220)),
+      ),
+      isFalse,
+    );
+
+    // Too slow -> false
+    tracker.recordFirstTap(const Offset(100, 200), t0);
+    expect(
+      tracker.isDoubleTapDown(
+        const Offset(105, 205),
+        t0.add(const Duration(milliseconds: 450)),
+      ),
+      isFalse,
+    );
+
+    // Too far -> false
+    tracker.recordFirstTap(const Offset(100, 200), t0);
+    expect(
+      tracker.isDoubleTapDown(
+        const Offset(200, 200),
+        t0.add(const Duration(milliseconds: 120)),
+      ),
+      isFalse,
+    );
+  });
+
+  test('BookFormat default enabled keys are pdf & epub and registry filters properly', () {
+    expect(reflow.BookFormat.defaultEnabledKeys, {'pdf', 'epub'});
+    expect(
+      BookFormatRegistry.isPathAllowed('/books/novel.epub', const {
+        'pdf',
+        'epub',
+      }),
+      isTrue,
+    );
+    expect(
+      BookFormatRegistry.isPathAllowed('/books/notes.txt', const {
+        'pdf',
+        'epub',
+      }),
+      isFalse,
+    );
+    expect(
+      BookFormatRegistry.isPathAllowed('/books/notes.txt', const {
+        'pdf',
+        'epub',
+        'txt',
+      }),
+      isTrue,
+    );
+    expect(
+      BookFormatRegistry.isPathAllowed('/books/story.fb2.zip', const {'fb2'}),
+      isTrue,
+    );
+  });
+
+  test('EpubParser parses minimal in-memory Arabic RTL EPUB', () {
+    final arch = Archive();
+    void addText(String path, String content) {
+      final b = utf8.encode(content);
+      arch.addFile(ArchiveFile(path, b.length, b));
+    }
+
+    addText(
+      'META-INF/container.xml',
+      '<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>',
+    );
+    addText(
+      'OEBPS/content.opf',
+      '<?xml version="1.0" encoding="utf-8"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>كتاب تجريبي</dc:title><dc:creator>مصطفى</dc:creator><dc:language>ar</dc:language></metadata><manifest><item id="ch1" href="ch1.xhtml" media-type="application/xhtml+xml"/></manifest><spine page-progression-direction="rtl"><itemref idref="ch1"/></spine></package>',
+    );
+    addText(
+      'OEBPS/ch1.xhtml',
+      '<html><body><h1>الفصل الأول</h1><p>بسم الله الرحمن الرحيم</p></body></html>',
+    );
+
+    final epubBytes = Uint8List.fromList(ZipEncoder().encode(arch));
+    final doc = EpubParser.parse(epubBytes);
+    expect(doc.title, 'كتاب تجريبي');
+    expect(doc.author, 'مصطفى');
+    expect(doc.isRtl, isTrue);
+    expect(doc.chapters.length, 1);
+    expect(doc.chapters.first.plainText, contains('بسم الله'));
+  });
+
+  test('DocxParser parses minimal in-memory Word document with RTL bidi and headings', () {
+    final arch = Archive();
+    final xml = '''<?xml version="1.0" encoding="UTF-8"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:body>
+    <w:p>
+      <w:pPr><w:pStyle w:val="Heading1"/><w:bidi/></w:pPr>
+      <w:r><w:t>مقدمة</w:t></w:r>
+    </w:p>
+    <w:p>
+      <w:pPr><w:bidi/></w:pPr>
+      <w:r><w:rPr><w:b/></w:rPr><w:t>نص عربي عريض</w:t></w:r>
+    </w:p>
+  </w:body>
+</w:document>''';
+    final b = utf8.encode(xml);
+    arch.addFile(ArchiveFile('word/document.xml', b.length, b));
+    final docxBytes = Uint8List.fromList(ZipEncoder().encode(arch));
+
+    final doc = DocxParser.parse(docxBytes, fallbackTitle: 'Doc');
+    expect(doc.isRtl, isTrue);
+    expect(doc.chapters.length, 1);
+    expect(doc.chapters.first.blocks.first, isA<reflow.HeadingBlock>());
+    expect(doc.chapters.first.plainText, contains('نص عربي عريض'));
+  });
+
+  test('TxtParser, MarkdownParser, Fb2Parser & CbzReaderService work cleanly', () {
+    // TXT UTF-8 with Arabic chapter detection
+    final txtDoc = TxtParser.parse(
+      Uint8List.fromList(
+        utf8.encode(
+          'الفصل الأول\n\nمرحباً بكم في رفّ.\n\nالفصل الثاني\n\nنهاية التجربة.',
+        ),
+      ),
+      fallbackTitle: 'رواية',
+    );
+    expect(txtDoc.isRtl, isTrue);
+    expect(txtDoc.chapters.length, 2);
+
+    // Markdown
+    final mdDoc = MarkdownParser.parse(
+      Uint8List.fromList(
+        utf8.encode('# Title\n\n> Quote\n\n- item 1\n\nHello **bold**'),
+      ),
+      fallbackTitle: 'MD',
+    );
+    expect(mdDoc.title, 'Title');
+    expect(
+      mdDoc.chapters.first.blocks.any((b) => b is reflow.QuoteBlock),
+      isTrue,
+    );
+
+    // FB2
+    const fb2 =
+        '<?xml version="1.0" encoding="utf-8"?><FictionBook><description><title-info><book-title>رواية</book-title><author><first-name>أحمد</first-name></author><lang>ar</lang></title-info></description><body><section><title><p>الأول</p></title><p>نص الرواية</p></section></body></FictionBook>';
+    final fb2Doc = Fb2Parser.parse(Uint8List.fromList(utf8.encode(fb2)));
+    expect(fb2Doc.title, 'رواية');
+    expect(fb2Doc.author, 'أحمد');
+    expect(fb2Doc.isRtl, isTrue);
+
+    // CBZ natural sort
+    final cbzArch = Archive();
+    for (final name in ['page10.png', 'page2.png', 'page1.png']) {
+      final data = Uint8List.fromList([1, 2, 3]);
+      cbzArch.addFile(ArchiveFile(name, data.length, data));
+    }
+    final cbzBytes = Uint8List.fromList(ZipEncoder().encode(cbzArch));
+    final handle = CbzReaderService.open(cbzBytes);
+    expect(handle.pageNames, ['page1.png', 'page2.png', 'page10.png']);
+  });
+
+  test('PaperPageTurnMath computes resting, leaving, and revealed states for RTL & LTR', () {
+    final rest = PaperPageTurnMath.compute(pageDelta: 0.0, isRtl: true);
+    expect(rest.rotationY, 0.0);
+    expect(rest.shadowOpacity, 0.0);
+    expect(rest.scale, 1.0);
+
+    final leaveRtl = PaperPageTurnMath.compute(pageDelta: 0.5, isRtl: true);
+    final leaveLtr = PaperPageTurnMath.compute(pageDelta: 0.5, isRtl: false);
+    expect(leaveRtl.isLeaving, isTrue);
+    expect(leaveRtl.rotationY, lessThan(0.0));
+    expect(leaveLtr.rotationY, greaterThan(0.0));
+    expect(leaveRtl.shadowOpacity, greaterThan(0.0));
+
+    final reveal = PaperPageTurnMath.compute(
+      pageDelta: -0.5,
+      isRtl: true,
+      viewportWidth: 400,
+    );
+    expect(reveal.isLeaving, isFalse);
+    expect(reveal.rotationY, 0.0);
+    expect(reveal.shadowOpacity, greaterThan(0.0));
+    expect(reveal.scale, lessThan(1.0));
+  });
+
+  test(
+    'ReadingStatsService tracks minutes, pages, streaks, and yearly goal',
+    () {
+      final d1 = DateTime(2026, 5, 1);
+      final d2 = DateTime(2026, 5, 2);
+      final d3 = DateTime(2026, 5, 3);
+
+      var map = ReadingStatsService.addProgress(
+        {},
+        when: d1,
+        minutes: 20,
+        pages: 15,
+      );
+      map = ReadingStatsService.addProgress(
+        map,
+        when: d2,
+        minutes: 35,
+        pages: 25,
+      );
+      map = ReadingStatsService.addProgress(
+        map,
+        when: d3,
+        minutes: 10,
+        pages: 8,
+      );
+
+      final encoded = ReadingStatsService.encodeMap(map);
+      final decoded = ReadingStatsService.decodeMap(encoded);
+      final summary = ReadingStatsService.computeSummary(
+        decoded,
+        now: d3,
+        completedBooksThisYear: 6,
+        yearlyGoalBooks: 12,
+      );
+
+      expect(summary.todayMinutes, 10);
+      expect(summary.todayPages, 8);
+      expect(summary.currentStreakDays, 3);
+      expect(summary.longestStreakDays, 3);
+      expect(summary.totalPagesThisYear, 48);
+      expect(summary.yearlyGoalProgress, closeTo(0.5, 0.001));
+      expect(summary.last7Days.length, 7);
+    },
+  );
+
+  test('RaffCloudSyncService generates formatted keys and derives domain-separated credentials', () {
+    final key = RaffCloudSyncService.generateSyncKey();
+    expect(key.split('-').length, 6);
+
+    final c1 = RaffCloudSyncService.deriveCredentials(key);
+    final c2 = RaffCloudSyncService.deriveCredentials(key.toLowerCase());
+    expect(c1.accountId, c2.accountId);
+    expect(c1.authHash, c2.authHash);
+    expect(c1.accountId, isNot(equals(c1.authHash)));
+    expect(c1.authHash, isNot(equals(c1.encryptionPassphrase)));
+    expect(c1.encryptionPassphrase, isNot(contains(key)));
+  });
+
+  test(
+    'ReadingStatsService tracks minutes, pages, streaks, and yearly goal',
+    () {
+      final d1 = DateTime(2026, 5, 1);
+      final d2 = DateTime(2026, 5, 2);
+      final d3 = DateTime(2026, 5, 3);
+
+      var map = ReadingStatsService.addProgress(
+        {},
+        when: d1,
+        minutes: 20,
+        pages: 15,
+      );
+      map = ReadingStatsService.addProgress(
+        map,
+        when: d2,
+        minutes: 35,
+        pages: 25,
+      );
+      map = ReadingStatsService.addProgress(
+        map,
+        when: d3,
+        minutes: 10,
+        pages: 8,
+      );
+
+      final encoded = ReadingStatsService.encodeMap(map);
+      final decoded = ReadingStatsService.decodeMap(encoded);
+      final summary = ReadingStatsService.computeSummary(
+        decoded,
+        now: d3,
+        completedBooksThisYear: 6,
+        yearlyGoalBooks: 12,
+      );
+
+      expect(summary.todayMinutes, 10);
+      expect(summary.todayPages, 8);
+      expect(summary.currentStreakDays, 3);
+      expect(summary.longestStreakDays, 3);
+      expect(summary.totalPagesThisYear, 48);
+      expect(summary.yearlyGoalProgress, closeTo(0.5, 0.001));
+      expect(summary.last7Days.length, 7);
+    },
+  );
+
+  test('RaffCloudSyncService generates formatted keys and derives domain-separated credentials', () {
+    final key = RaffCloudSyncService.generateSyncKey();
+    expect(key.split('-').length, 6);
+
+    final c1 = RaffCloudSyncService.deriveCredentials(key);
+    final c2 = RaffCloudSyncService.deriveCredentials(key.toLowerCase());
+    expect(c1.accountId, c2.accountId);
+    expect(c1.authHash, c2.authHash);
+    expect(c1.accountId, isNot(equals(c1.authHash)));
+    expect(c1.authHash, isNot(equals(c1.encryptionPassphrase)));
+    expect(c1.encryptionPassphrase, isNot(contains(key)));
+  });
+
+  test(
+    'AppLocalizations loads all 8 supported locales with non-empty strings',
+    () {
+      const codes = ['ar', 'en', 'de', 'fr', 'es', 'tr', 'id', 'pt'];
+      for (final code in codes) {
+        final l10n = lookupAppLocalizations(Locale(code));
+        expect(l10n.appName.trim(), isNotEmpty);
+        expect(l10n.navLibrary.trim(), isNotEmpty);
+        expect(l10n.readingSettings.trim(), isNotEmpty);
+        expect(l10n.pageOf(3, 120), contains('3'));
+      }
+    },
+  );
+
+  test(
+    'AppLocalizations loads all 8 supported locales with non-empty strings',
+    () {
+      const codes = ['ar', 'en', 'de', 'fr', 'es', 'tr', 'id', 'pt'];
+      for (final code in codes) {
+        final l10n = lookupAppLocalizations(Locale(code));
+        expect(l10n.appName.trim(), isNotEmpty);
+        expect(l10n.navLibrary.trim(), isNotEmpty);
+        expect(l10n.readingSettings.trim(), isNotEmpty);
+        expect(l10n.pageOf(3, 120), contains('3'));
+      }
+    },
+  );
+
+  test('RaffBackupService v2 shrinks 100 untouched books + 2 highlights under 2 KB and restores cleanly', () async {
+    final db1 = AppDatabase(NativeDatabase.memory());
+    final repo1 = LibraryRepository(db1);
+    final now = DateTime(2026, 5, 1);
+
+    for (int i = 0; i < 100; i++) {
+      await repo1.insertBook(
+        BooksCompanion.insert(
+          title: 'Book $i',
+          filePath: '/books/$i.pdf',
+          contentHash: 'deadbeef${i.toString().padLeft(56, '0')}',
+          pageCount: const Value(200),
+        ),
+      );
+    }
+    final allBooks = await db1.select(db1.books).get();
+    final b0 = allBooks.first;
+    await repo1.addHighlight(
+      bookId: b0.id,
+      pageNumber: 5,
+      selectedText: 'تظليل أول تجريبي',
+      colorHex: '#F2D06B',
+      rectsJson: '[{"l":0.123456789012,"t":0.234567890123,"r":0.876543210987,"b":0.264567890123,"n":1.0}]',
+    );
+    await repo1.addHighlight(
+      bookId: b0.id,
+      pageNumber: 6,
+      selectedText: 'تظليل ثانٍ',
+      colorHex: '#9AD4A6',
+      rectsJson: '[{"l":0.1111111111,"t":0.3333333333,"r":0.7777777777,"b":0.3633333333,"n":1.0}]',
+    );
+
+    final svc1 = RaffBackupService(
+      db: db1,
+      readSettings: () => const AppSettings(
+        yearlyGoalBooks: 24,
+        paperPageTurnEnabled: true,
+        readingStatsJson: '{"2026-05-01":{"m":45,"p":30}}',
+      ),
+      applySettings: (_) async {},
+    );
+    final bytes = await svc1.exportBackup(passphrase: 'strong-pass');
+    // Crucial check: 100 untouched books + 2 highlights MUST stay well under 2 KB!
+    expect(bytes.length, lessThan(2048));
+
+    // Restore onto a second DB containing the same book
+    final db2 = AppDatabase(NativeDatabase.memory());
+    final repo2 = LibraryRepository(db2);
+    await repo2.insertBook(
+      BooksCompanion.insert(
+        title: 'Book 0',
+        filePath: '/other/0.pdf',
+        contentHash: b0.contentHash,
+        pageCount: const Value(200),
+      ),
+    );
+    AppSettings? restoredSettings;
+    final svc2 = RaffBackupService(
+      db: db2,
+      readSettings: () => const AppSettings(),
+      applySettings: (s) async => restoredSettings = s,
+    );
+    final summary = await svc2.importBackup(bytes, passphrase: 'strong-pass');
+    expect(summary.highlightsRestored, 2);
+    expect(restoredSettings?.yearlyGoalBooks, 24);
+    expect(restoredSettings?.paperPageTurnEnabled, isTrue);
+    expect(restoredSettings?.readingStatsJson, contains('2026-05-01'));
+    expect(now.year, 2026);
+
+    await db1.close();
+    await db2.close();
   });
 }

@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:raff/core/theme/reading_mode.dart';
+import 'package:raff/l10n/app_localizations.dart';
 
 class AppStrings {
   const AppStrings(this.localeCode);
@@ -8,49 +9,74 @@ class AppStrings {
   final String localeCode;
   bool get isArabic => localeCode == 'ar';
 
-  static AppStrings of(BuildContext context) {
-    final code = Localizations.localeOf(context).languageCode;
-    return AppStrings(code == 'en' ? 'en' : 'ar');
+  static const List<({String code, String label})> supportedLanguageOptions = [
+    (code: 'ar', label: 'العربية'),
+    (code: 'en', label: 'English'),
+    (code: 'de', label: 'Deutsch'),
+    (code: 'fr', label: 'Français'),
+    (code: 'es', label: 'Español'),
+    (code: 'tr', label: 'Türkçe'),
+    (code: 'id', label: 'Bahasa Indonesia'),
+    (code: 'pt', label: 'Português'),
+  ];
+
+  static const Set<String> _supportedCodes = {
+    'ar',
+    'en',
+    'de',
+    'fr',
+    'es',
+    'tr',
+    'id',
+    'pt',
+  };
+
+  static String languageName(String code) {
+    for (final opt in supportedLanguageOptions) {
+      if (opt.code == code) return opt.label;
+    }
+    return 'العربية';
   }
 
-  // Brand
-  String get appName => isArabic ? 'رفّ' : 'Raff';
-  String get appTagline => isArabic
-      ? 'مكتبتك الهادئة، مجانية وبلا إعلانات'
-      : 'Your calm, free & ad-free book shelf';
+  AppLocalizations get _l10n => lookupAppLocalizations(
+    Locale(_supportedCodes.contains(localeCode) ? localeCode : 'en'),
+  );
+
+  static AppStrings of(BuildContext context) {
+    final code = Localizations.localeOf(context).languageCode;
+    return AppStrings(_supportedCodes.contains(code) ? code : 'en');
+  }
+
+  // Brand (backed by official ARB / AppLocalizations)
+  String get appName => _l10n.appName;
+  String get appTagline => _l10n.appTagline;
 
   // Navigation
-  String get navLibrary => isArabic ? 'الرفّ' : 'Shelf';
-  String get navSaved => isArabic ? 'العلامات' : 'Saved';
-  String get navSettings => isArabic ? 'الإعدادات' : 'Settings';
+  String get navLibrary => _l10n.navLibrary;
+  String get navSaved => _l10n.navSaved;
+  String get navSettings => _l10n.navSettings;
 
   // Library
-  String get searchBooksHint =>
-      isArabic ? 'ابحث في كتبك أو المؤلفين...' : 'Search books or authors...';
-  String get continueReading =>
-      isArabic ? 'متابعة القراءة' : 'Continue Reading';
-  String get allBooks => isArabic ? 'الكل' : 'All';
-  String get favorites => isArabic ? 'المفضلة' : 'Favorites';
-  String get addShelf => isArabic ? 'رفّ جديد' : 'New Shelf';
+  String get searchBooksHint => _l10n.searchBooksHint;
+  String get continueReading => _l10n.continueReading;
+  String get allBooks => _l10n.allBooks;
+  String get favorites => _l10n.favorites;
+  String get addShelf => _l10n.addShelf;
   String get shelfNameHint =>
       isArabic ? 'مثال: روايات، دراسة، فكر...' : 'e.g. Novels, Study...';
-  String get create => isArabic ? 'إنشاء' : 'Create';
-  String get cancel => isArabic ? 'إلغاء' : 'Cancel';
-  String get delete => isArabic ? 'حذف' : 'Delete';
-  String get save => isArabic ? 'حفظ' : 'Save';
-  String get edit => isArabic ? 'تعديل' : 'Edit';
-  String get close => isArabic ? 'إغلاق' : 'Close';
-  String get done => isArabic ? 'تم' : 'Done';
-  String get importPdf => isArabic ? 'إضافة كتاب' : 'Add Book';
-  String get pickFiles => isArabic ? 'اختيار ملفات PDF' : 'Pick PDF files';
-  String get scanFolder => isArabic ? 'فحص مجلد الكتب' : 'Scan books folder';
-  String get scanDevice =>
-      isArabic ? 'فحص ملفات الجهاز' : 'Scan device storage';
-  String get emptyLibraryTitle =>
-      isArabic ? 'رفّك ينتظر أول كتاب' : 'Your shelf awaits its first book';
-  String get emptyLibrarySubtitle => isArabic
-      ? 'أضف ملفات PDF من جهازك أو حدّد مجلدًا واحدًا ليقرأه التطبيق تلقائيًا'
-      : 'Import PDF files or choose a single folder for Raff to organize';
+  String get create => _l10n.create;
+  String get cancel => _l10n.cancel;
+  String get delete => _l10n.delete;
+  String get save => _l10n.save;
+  String get edit => _l10n.edit;
+  String get close => _l10n.close;
+  String get done => _l10n.done;
+  String get importPdf => _l10n.importPdf;
+  String get pickFiles => _l10n.pickFiles;
+  String get scanFolder => _l10n.scanFolder;
+  String get scanDevice => _l10n.scanDevice;
+  String get emptyLibraryTitle => _l10n.emptyLibraryTitle;
+  String get emptyLibrarySubtitle => _l10n.emptyLibrarySubtitle;
   String get chooseDedicatedFolder =>
       isArabic ? 'اختيار مجلد الكتب' : 'Choose Books Folder';
   String get scanningProgress =>
@@ -68,8 +94,7 @@ class AppStrings {
   String get sortTitle => isArabic ? 'العنوان' : 'Title';
   String get sortProgress => isArabic ? 'نسبة التقدم' : 'Progress';
 
-  String pageOf(int current, int total) =>
-      isArabic ? 'صفحة $current من $total' : 'Page $current of $total';
+  String pageOf(int current, int total) => _l10n.pageOf(current, total);
   String pagesCount(int total) => isArabic ? '$total صفحة' : '$total pages';
   String get completed => isArabic ? 'مكتمل' : 'Completed';
   String get removeFromLibrary =>
@@ -116,47 +141,40 @@ class AppStrings {
       : 'Finds all PDF files across your standard storage folders';
 
   // Reader
-  String get searchInBook => isArabic ? 'بحث في الكتاب' : 'Search in book';
-  String get searchHintInBook =>
-      isArabic ? 'اكتب كلمة للبحث...' : 'Type a word to search...';
+  String get searchInBook => _l10n.searchInBook;
+  String get searchHintInBook => _l10n.searchHintInBook;
   String get noSearchResults => isArabic ? 'لا توجد نتائج' : 'No results found';
-  String get tableOfContents => isArabic ? 'الفهرس' : 'Contents';
+  String get tableOfContents => _l10n.tableOfContents;
   String get noOutline => isArabic
       ? 'لا يحتوي هذا الكتاب على فهرس'
       : 'No table of contents available';
-  String get readingSettings =>
-      isArabic ? 'إعدادات القراءة' : 'Reading settings';
-  String get scrollMode => isArabic ? 'وضع التمرير' : 'Scroll mode';
-  String get scrollVertical => isArabic ? 'عمودي' : 'Vertical';
-  String get scrollHorizontal => isArabic ? 'أفقي' : 'Horizontal';
-  String get scrollFacing => isArabic ? 'صفحتان' : 'Facing';
-  String get readingDirection => isArabic ? 'اتجاه القراءة' : 'Direction';
-  String get directionRtl =>
-      isArabic ? 'من اليمين إلى اليسار' : 'Right to Left';
-  String get directionLtr =>
-      isArabic ? 'من اليسار إلى اليمين' : 'Left to Right';
-  String get lightingMode => isArabic ? 'إضاءة القراءة' : 'Lighting';
-  String get modeLight => isArabic ? 'ورقي' : 'Paper';
-  String get modeSepia => isArabic ? 'سيبيا' : 'Sepia';
-  String get modeDark => isArabic ? 'ليلي' : 'Night';
+  String get readingSettings => _l10n.readingSettings;
+  String get scrollMode => _l10n.scrollMode;
+  String get scrollVertical => _l10n.scrollVertical;
+  String get scrollHorizontal => _l10n.scrollHorizontal;
+  String get scrollFacing => _l10n.scrollFacing;
+  String get readingDirection => _l10n.readingDirection;
+  String get directionRtl => _l10n.directionRtl;
+  String get directionLtr => _l10n.directionLtr;
+  String get lightingMode => _l10n.lightingMode;
+  String get modeLight => _l10n.modeLight;
+  String get modeSepia => _l10n.modeSepia;
+  String get modeDark => _l10n.modeDark;
   String get keepScreenAwake =>
       isArabic ? 'إبقاء الشاشة مضاءة' : 'Keep screen awake';
-  String get bookmarkAdded =>
-      isArabic ? 'تم حفظ العلامة المرجعية' : 'Bookmark saved';
-  String get bookmarkRemoved =>
-      isArabic ? 'تمت إزالة العلامة المرجعية' : 'Bookmark removed';
+  String get bookmarkAdded => _l10n.bookmarkAdded;
+  String get bookmarkRemoved => _l10n.bookmarkRemoved;
   String get addBookmarkNote =>
       isArabic ? 'إضافة علامة مع ملاحظة' : 'Bookmark with note';
   String get noteHint =>
       isArabic ? 'ملاحظة قصيرة (اختياري)...' : 'Short note (optional)...';
   String get highlightText => isArabic ? 'تظليل النص' : 'Highlight';
-  String get highlightSaved => isArabic ? 'تم حفظ التظليل' : 'Highlight saved';
-  String get highlightRemoved =>
-      isArabic ? 'تم حذف التظليل' : 'Highlight deleted';
+  String get highlightSaved => _l10n.highlightSaved;
+  String get highlightRemoved => _l10n.highlightRemoved;
   String get pickHighlightColor =>
       isArabic ? 'اختر لون التظليل' : 'Choose highlight color';
   String get addHighlight => isArabic ? 'إضافة تظليل' : 'Add highlight';
-  String get copyText => isArabic ? 'نسخ' : 'Copy';
+  String get copyText => _l10n.copyText;
   String get textCopied => isArabic ? 'تم نسخ النص' : 'Text copied';
   String get fileMissingTitle =>
       isArabic ? 'تعذّر العثور على الملف' : 'File not found';
@@ -178,12 +196,12 @@ class AppStrings {
       : 'Mark books as favorites for quick access';
 
   // Settings
-  String get appearance => isArabic ? 'المظهر والهوية' : 'Appearance';
+  String get appearance => _l10n.appearance;
   String get themePalette => isArabic ? 'لون الخلفية' : 'Background theme';
   String get accentColor => isArabic ? 'اللون المميز' : 'Accent color';
   String get accentWood => isArabic ? 'بني خشبي' : 'Warm Wood';
   String get accentInk => isArabic ? 'أزرق حبري' : 'Ink Blue';
-  String get language => isArabic ? 'اللغة' : 'Language';
+  String get language => _l10n.language;
   String get arabic => 'العربية';
   String get english => 'English';
   String get storageAndPrivacy =>
@@ -195,9 +213,7 @@ class AppStrings {
   String get readingDefaults =>
       isArabic ? 'إعدادات القراءة الافتراضية' : 'Reading defaults';
   String get aboutApp => isArabic ? 'عن تطبيق رفّ' : 'About Raff';
-  String get aboutDescription => isArabic
-      ? 'قارئ كتب مجاني 100%، بلا إعلانات وبلا تتبع. مصمم ليعمل بسلاسة على جميع الأجهزة الضعيفة والحديثة.'
-      : '100% free, ad-free, privacy-first book reader crafted for smooth reading on all devices.';
+  String get aboutDescription => _l10n.aboutDescription;
   String get futureFormatsNote => isArabic
       ? 'مبني حاليًا لملفات PDF عبر PDFium، وبُنيت معماريته لدعم EPUB و TXT لاحقًا.'
       : 'Currently powered by PDFium for PDF, architected for EPUB & TXT expansion.';
@@ -223,7 +239,7 @@ class AppStrings {
   String get chooseColor => isArabic ? 'اختيار' : 'Choose';
   String get highlightPreviewSample =>
       isArabic ? 'معاينة لون التظليل فوق النص' : 'Sample highlighted line';
-  String get undo => isArabic ? 'تراجع' : 'Undo';
+  String get undo => _l10n.undo;
   String get focusMode => isArabic ? 'وضع التركيز' : 'Focus mode';
   String get focusModeDnd => isArabic
       ? 'إيقاف إشعارات الهاتف تلقائيًا'
@@ -377,7 +393,7 @@ class AppStrings {
   String get appThemeLight => isArabic ? 'فاتح' : 'Light';
   String get appThemeDark => isArabic ? 'داكن' : 'Dark';
   String get appThemeSystem => isArabic ? 'تلقائي' : 'Auto';
-  String get supportRaff => isArabic ? 'ادعم استمرار رفّ' : 'Support Raff';
+  String get supportRaff => _l10n.supportRaff;
   String get supportRaffDesc => isArabic
       ? 'رفّ مجاني دائمًا بلا إعلانات. دعمك الهادئ يبقيه مستمرًا ومتطورًا.'
       : 'Raff is free forever with no ads. Your support keeps it growing.';
@@ -433,16 +449,47 @@ class AppStrings {
   String get linkCopied => isArabic ? 'تم نسخ الرابط' : 'Link copied';
 
   // Read Later & Share
-  String get readLater => isArabic ? 'القراءة لاحقًا' : 'Read later';
+  String get readLater => _l10n.readLater;
   String get addToReadLater =>
       isArabic ? 'حفظ للقراءة لاحقًا' : 'Save for later';
   String get removeFromReadLater =>
       isArabic ? 'إزالة من القراءة لاحقًا' : 'Remove from read later';
-  String get shareBook => isArabic ? 'مشاركة الكتاب' : 'Share book';
+  String get shareBook => _l10n.shareBook;
   String get addedToReadLater =>
       isArabic ? 'أُضيف إلى القراءة لاحقًا' : 'Added to Read later';
   String get removedFromReadLater =>
       isArabic ? 'أُزيل من القراءة لاحقًا' : 'Removed from Read later';
+
+  // Reader Tap-to-Edit, Eraser, Brightness/Contrast & Sleep Timer
+  String get editHighlight => _l10n.editHighlight;
+  String get editNote => isArabic ? 'تعديل الملاحظة' : 'Edit note';
+  String get addNote => isArabic ? 'إضافة ملاحظة' : 'Add note';
+  String get quoteCard => _l10n.quoteCard;
+  String get eraser => _l10n.eraser;
+  String get eraserHint => isArabic
+      ? 'اسحب فوق التظليل الحرّ أو الآلي لمحوه كلمةً بكلمة'
+      : 'Drag across freehand or auto highlights to erase word by word';
+  String get brightness => _l10n.brightness;
+  String get contrast => _l10n.contrast;
+  String get reset => _l10n.reset;
+  String get sleepTimer => _l10n.sleepTimer;
+  String get sleepTimerOff => _l10n.sleepTimerOff;
+  String timerMinutesShort(int minutes) =>
+      isArabic ? '$minutes د' : '${minutes}m';
+  String get sleepTimerOneMinuteLeft => isArabic
+      ? 'تبقّت دقيقة واحدة على انتهاء مؤقت القراءة'
+      : '1 minute left on your reading timer';
+  String get sleepTimerDoneTitle =>
+      isArabic ? 'انتهى وقت القراءة' : 'Reading time is up';
+  String sleepTimerAutoCloseIn(int seconds) => isArabic
+      ? 'سيُغلق الكتاب تلقائيًا خلال $seconds ثانية'
+      : 'Closing book automatically in ${seconds}s';
+  String get closeBook => isArabic ? 'إغلاق الكتاب' : 'Close book';
+  String get snoozeTenMinutes => isArabic ? 'تمديد 10 دقائق' : 'Extend 10 min';
+  String get dismissAndContinue =>
+      isArabic ? 'تجاهل ومتابعة القراءة' : 'Dismiss & keep reading';
+  String get paperPageTurn => _l10n.paperPageTurn;
+  String get paperPageTurnDesc => _l10n.paperPageTurnDesc;
 
   String sortLabel(LibrarySortOrder order) {
     switch (order) {

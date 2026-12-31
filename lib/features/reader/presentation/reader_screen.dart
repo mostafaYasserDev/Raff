@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -18,10 +19,18 @@ import 'package:raff/data/repositories/settings_repository.dart';
 import 'package:raff/features/quotes/presentation/quote_card_studio_screen.dart';
 import 'package:raff/features/reader/presentation/widgets/book_navigation_sheet.dart';
 import 'package:raff/features/reader/presentation/widgets/color_wheel_dialog.dart';
+import 'package:raff/features/reader/presentation/widgets/highlight_action_popover.dart';
+import 'package:raff/features/reader/presentation/widgets/paper_page_turn.dart';
+import 'package:raff/features/reader/presentation/widgets/reader_settings_sheet.dart';
+import 'package:raff/features/reader/presentation/widgets/sleep_timer_expired_dialog.dart';
+import 'package:raff/features/reader/services/double_tap_gesture_tracker.dart';
+import 'package:raff/features/reader/services/highlight_eraser.dart';
 import 'package:raff/features/reader/services/highlight_geometry.dart';
 import 'package:raff/features/reader/services/highlight_merge_helper.dart';
 import 'package:raff/features/reader/services/pdf_line_detector.dart';
+import 'package:raff/features/reader/services/reader_color_filter.dart';
 import 'package:raff/features/reader/services/smart_highlight_snapper.dart';
+import 'package:raff/features/stats/services/reading_stats_service.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 class ReaderScreen extends ConsumerStatefulWidget {
@@ -41,6 +50,7 @@ class ReaderScreen extends ConsumerStatefulWidget {
 class _ReaderScreenState extends ConsumerState<ReaderScreen> {
   final PdfViewerController _pdfController = PdfViewerController();
   late final PdfTextSearcher _textSearcher = PdfTextSearcher(_pdfController);
+  PageController? _paperPageController;
 
   final GlobalKey _navButtonKey = GlobalKey();
   bool _barsVisible = false;
@@ -53,9 +63,23 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
   double _marginCropPercent = 0.0;
 
   late ReadingLightingMode _lightingMode;
+  double _brightness = 1.0;
+  double _contrast = 1.0;
   BookScrollMode _scrollMode = BookScrollMode.vertical;
   BookReadingDirection _readingDirection = BookReadingDirection.rtl;
   bool _keepAwake = true;
+
+  // Sleep / eye-rest timer state
+  Timer? _sleepTimer;
+  Duration? _sleepRemaining;
+  bool _sleepWarningShown = false;
+  bool _sleepDialogOpen = false;
+
+  // Reading stats session tracking (cache notifier/json so dispose() never touches ref!)
+  final DateTime _sessionStartedAt = DateTime.now();
+  final Set<int> _sessionVisitedPages = {};
+  late final SettingsNotifier _settingsNotifier;
+  String? _cachedStatsJson;
 
   List<PdfOutlineNode>? _outline;
   List<Highlight> _bookHighlights = const [];
@@ -73,6 +97,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
   bool _tempSelHasRealText = false;
   Offset? _pointerDownPos;
   DateTime? _pointerDownTime;
+  final DoubleTapGestureTracker _doubleTapTracker = DoubleTapGestureTracker();
+  Timer? _singleTapTimer;
+  bool _quickHighlightActive = false;
   final FocusNode _readerFocusNode = FocusNode();
 
   // Unified pen highlighter state (Auto-Snap default, Freehand checkbox optional)
@@ -80,6 +107,12 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
   bool _penScrollPaused =
       false; // lets user scroll freely while keeping pen bar open
   bool _isFreehandChecked = false; // Checkbox default: FALSE = smart auto-snap!
+  bool _eraserMode = false; // true when eraser tool is active
+  Offset? _eraserCursorLocal;
+  final List<List<Highlight>> _eraserUndoBatches = [];
+  final Map<int, Highlight> _eraserWorkingMap = {};
+  final Set<int> _eraserDeletedIds = {};
+  final Map<int, Highlight> _currentDragOriginals = {};
   String _freehandColorHex = AppColors.highlightColors.first.hex;
   final List<Offset> _activeStrokeGlobal = [];
   int? _activeStrokePageNumber;
@@ -118,7 +151,11 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     super.initState();
     _applySystemUiForBars(_barsVisible);
     final settings = ref.read(settingsProvider);
+    _settingsNotifier = ref.read(settingsProvider.notifier);
+    _cachedStatsJson = settings.readingStatsJson;
     _lightingMode = settings.defaultLightingMode;
+    _brightness = settings.readerBrightness;
+    _contrast = settings.readerContrast;
     _keepAwake = settings.keepScreenAwake;
     _freehandColorHex = settings.lastHighlightColorHex;
     if (_keepAwake) {
@@ -144,16 +181,36 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
 
   @override
   void dispose() {
+    _recordReadingSessionStats();
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge)
         .catchError((_) {});
     _progressDebounce?.cancel();
+    _singleTapTimer?.cancel();
+    _sleepTimer?.cancel();
     _highlightsSub?.cancel();
     _bookmarksSub?.cancel();
     _textSearcher.dispose();
+    _paperPageController?.dispose();
     _searchController.dispose();
     _readerFocusNode.dispose();
     WakelockPlus.disable().catchError((_) {});
     super.dispose();
+  }
+
+  void _recordReadingSessionStats() {
+    final mins = DateTime.now().difference(_sessionStartedAt).inMinutes;
+    final pages = _sessionVisitedPages.length;
+    if (mins <= 0 && pages <= 0) return;
+    final map = ReadingStatsService.decodeMap(_cachedStatsJson);
+    final next = ReadingStatsService.addProgress(
+      map,
+      when: DateTime.now(),
+      minutes: mins,
+      pages: pages,
+    );
+    final encoded = ReadingStatsService.encodeMap(next);
+    _cachedStatsJson = encoded;
+    unawaited(_settingsNotifier.setReadingStatsJson(encoded));
   }
 
   void _initFromBook(Book book) {
@@ -281,56 +338,131 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
   }
 
   ColorFilter? _pageColorFilter() {
-    switch (_lightingMode) {
-      case ReadingLightingMode.light:
-        return null;
-      case ReadingLightingMode.sepia:
-        return const ColorFilter.matrix([
-          0.96,
-          0.0,
-          0.0,
-          0.0,
-          0.0,
-          0.0,
-          0.91,
-          0.0,
-          0.0,
-          0.0,
-          0.0,
-          0.0,
-          0.78,
-          0.0,
-          0.0,
-          0.0,
-          0.0,
-          0.0,
-          1.0,
-          0.0,
-        ]);
-      case ReadingLightingMode.dark:
-        return const ColorFilter.matrix([
-          -0.88,
-          0.0,
-          0.0,
-          0.0,
-          234.0,
-          0.0,
-          -0.88,
-          0.0,
-          0.0,
-          230.0,
-          0.0,
-          0.0,
-          -0.88,
-          0.0,
-          223.0,
-          0.0,
-          0.0,
-          0.0,
-          1.0,
-          0.0,
-        ]);
+    return ReaderColorFilter.buildColorFilter(
+      mode: _lightingMode,
+      brightness: _brightness,
+      contrast: _contrast,
+    );
+  }
+
+  void _setSleepTimerMinutes(int? minutes) {
+    _sleepTimer?.cancel();
+    _sleepTimer = null;
+    if (minutes == null || minutes <= 0) {
+      if (mounted) {
+        setState(() {
+          _sleepRemaining = null;
+          _sleepWarningShown = false;
+        });
+      }
+      return;
     }
+
+    if (mounted) {
+      setState(() {
+        _sleepRemaining = Duration(minutes: minutes);
+        _sleepWarningShown = false;
+      });
+    }
+
+    _sleepTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      final rem = _sleepRemaining;
+      if (rem == null) {
+        timer.cancel();
+        return;
+      }
+      final next = rem - const Duration(seconds: 1);
+      if (next.inSeconds <= 0) {
+        timer.cancel();
+        _sleepTimer = null;
+        setState(() => _sleepRemaining = null);
+        unawaited(_onSleepTimerExpired());
+        return;
+      }
+
+      if (next.inSeconds <= 60 && !_sleepWarningShown) {
+        _sleepWarningShown = true;
+        final s = AppStrings.of(context);
+        appSnack(
+          context,
+          s.sleepTimerOneMinuteLeft,
+          duration: const Duration(seconds: 4),
+        );
+      }
+      setState(() => _sleepRemaining = next);
+    });
+  }
+
+  Future<void> _saveAndCloseImmediately() async {
+    _progressDebounce?.cancel();
+    _singleTapTimer?.cancel();
+    _sleepTimer?.cancel();
+    await ref
+        .read(libraryRepositoryProvider)
+        .updateProgress(
+          bookId: widget.bookId,
+          lastPage: _currentPage,
+          pageCount: _totalPages,
+          maxReachedPage: _maxReachedPage,
+        );
+    if (!mounted) return;
+    setState(() => _allowPop = true);
+    Navigator.of(context).pop();
+  }
+
+  Future<void> _onSleepTimerExpired() async {
+    if (_sleepDialogOpen || !mounted) return;
+    _sleepDialogOpen = true;
+    final choice = await showSleepTimerExpiredDialog(context);
+    _sleepDialogOpen = false;
+    if (!mounted) return;
+    if (choice == 'close') {
+      await _saveAndCloseImmediately();
+    } else if (choice == 'snooze') {
+      _setSleepTimerMinutes(10);
+    }
+  }
+
+  void _showReadingSettingsSheet() {
+    showRaffBottomSheet<void>(
+      context: context,
+      builder: (_) => ReaderSettingsSheet(
+        bookId: widget.bookId,
+        lightingMode: _lightingMode,
+        brightness: _brightness,
+        contrast: _contrast,
+        scrollMode: _scrollMode,
+        readingDirection: _readingDirection,
+        marginCropPercent: _marginCropPercent,
+        sleepRemaining: _sleepRemaining,
+        onLightingChanged: (m) {
+          if (mounted) setState(() => _lightingMode = m);
+        },
+        onBrightnessChanged: (v) {
+          if (mounted) setState(() => _brightness = v);
+        },
+        onContrastChanged: (v) {
+          if (mounted) setState(() => _contrast = v);
+        },
+        onScrollModeChanged: (sm) {
+          if (mounted) setState(() => _scrollMode = sm);
+        },
+        onDirectionChanged: (dir) {
+          if (mounted) setState(() => _readingDirection = dir);
+        },
+        onMarginCropChanged: (v) {
+          if (mounted) setState(() => _marginCropPercent = v);
+        },
+        onSleepTimerMinutesChanged: _setSleepTimerMinutes,
+        onPaperPageTurnToggled: () {
+          if (mounted) setState(() {});
+        },
+      ),
+    );
   }
 
   Color _readerBackdropColor() {
@@ -679,6 +811,233 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
       context,
       AppStrings.of(context).textCopied,
       duration: const Duration(seconds: 2),
+    );
+  }
+
+  // ── Quick Double-Tap & Drag Auto-Highlight ─────────────────────────────────
+
+  Rect? _findWordRectAt(int pageNumber, Offset normPt) {
+    final cached = _pageLinesCache[pageNumber];
+    if (cached == null || cached.lines.isEmpty) return null;
+    for (
+      int i = 0;
+      i < cached.lines.length && i < cached.wordsPerLine.length;
+      i++
+    ) {
+      final line = cached.lines[i];
+      if (normPt.dy < line.top - 0.01 || normPt.dy > line.bottom + 0.01) {
+        continue;
+      }
+      for (final word in cached.wordsPerLine[i]) {
+        if (normPt.dx >= word.left - 0.012 && normPt.dx <= word.right + 0.012) {
+          return Rect.fromLTRB(word.left, line.top, word.right, line.bottom);
+        }
+      }
+    }
+    return null;
+  }
+
+  void _startQuickHighlight(Offset globalPosition) {
+    final docPoint = _pdfController.globalToDocument(globalPosition);
+    if (docPoint == null) return;
+    final hit = _findPageAt(docPoint);
+    if (hit == null || hit.pageRect.width <= 0 || hit.pageRect.height <= 0) {
+      return;
+    }
+    final normPt = Offset(
+      ((docPoint.dx - hit.pageRect.left) / hit.pageRect.width).clamp(0.0, 1.0),
+      ((docPoint.dy - hit.pageRect.top) / hit.pageRect.height).clamp(0.0, 1.0),
+    );
+
+    unawaited(HapticFeedback.selectionClick());
+
+    final initialWord = _findWordRectAt(hit.pageNumber, normPt);
+    final initialRects = initialWord != null ? <Rect>[initialWord] : <Rect>[];
+
+    setState(() {
+      _quickHighlightActive = true;
+      _activeStrokePageNumber = hit.pageNumber;
+      _activeStrokePageRect = hit.pageRect;
+      _activeStrokeGlobal
+        ..clear()
+        ..add(docPoint);
+      _livePreviewNormRects = initialRects;
+    });
+
+    unawaited(() async {
+      await _ensurePageLinesCached(hit.pageNumber);
+      if (!mounted ||
+          !_quickHighlightActive ||
+          _activeStrokePageNumber != hit.pageNumber) {
+        return;
+      }
+      if (_activeStrokeGlobal.length == 1) {
+        final w = _findWordRectAt(hit.pageNumber, normPt);
+        if (w != null) {
+          setState(() => _livePreviewNormRects = [w]);
+        }
+      } else if (_activeStrokeGlobal.length > 1) {
+        setState(() {
+          _livePreviewNormRects = _computeLiveReadingOrderLines(
+            _activeStrokeGlobal.first,
+            _activeStrokeGlobal.last,
+            hit.pageRect,
+          );
+        });
+      }
+    }());
+  }
+
+  void _updateQuickHighlight(Offset globalPosition) {
+    final pageRect = _activeStrokePageRect;
+    final pageNumber = _activeStrokePageNumber;
+    if (pageRect == null || pageNumber == null) return;
+    final docPoint = _pdfController.globalToDocument(globalPosition);
+    if (docPoint == null) return;
+
+    if (_activeStrokeGlobal.isNotEmpty &&
+        (docPoint - _activeStrokeGlobal.last).distance < 2.0) {
+      return;
+    }
+
+    _activeStrokeGlobal.add(docPoint);
+    final startDoc = _activeStrokeGlobal.first;
+    final distNormX = (docPoint.dx - startDoc.dx).abs() / pageRect.width;
+    final distNormY = (docPoint.dy - startDoc.dy).abs() / pageRect.height;
+
+    List<Rect> preview;
+    if (distNormX < 0.018 && distNormY < 0.018) {
+      final normStart = Offset(
+        ((startDoc.dx - pageRect.left) / pageRect.width).clamp(0.0, 1.0),
+        ((startDoc.dy - pageRect.top) / pageRect.height).clamp(0.0, 1.0),
+      );
+      final word = _findWordRectAt(pageNumber, normStart);
+      preview = word != null ? [word] : const [];
+    } else {
+      preview = _computeLiveReadingOrderLines(startDoc, docPoint, pageRect);
+    }
+    setState(() => _livePreviewNormRects = preview);
+  }
+
+  Future<void> _endQuickHighlight() async {
+    final pageNumber = _activeStrokePageNumber;
+    final pageRect = _activeStrokePageRect;
+    final capturedPoints = List<Offset>.from(_activeStrokeGlobal);
+    final capturedPreview = List<Rect>.from(_livePreviewNormRects);
+
+    setState(() {
+      _quickHighlightActive = false;
+      _activeStrokeGlobal.clear();
+      _activeStrokePageNumber = null;
+      _activeStrokePageRect = null;
+      _livePreviewNormRects = const [];
+    });
+
+    if (pageNumber == null || pageRect == null || capturedPoints.isEmpty) {
+      return;
+    }
+
+    await _ensurePageLinesCached(pageNumber);
+    if (!mounted) return;
+
+    List<Rect> finalRects = capturedPreview;
+    if (finalRects.isEmpty) {
+      final startDoc = capturedPoints.first;
+      final endDoc = capturedPoints.last;
+      final normStart = Offset(
+        ((startDoc.dx - pageRect.left) / pageRect.width).clamp(0.0, 1.0),
+        ((startDoc.dy - pageRect.top) / pageRect.height).clamp(0.0, 1.0),
+      );
+      final dx = (endDoc.dx - startDoc.dx).abs() / pageRect.width;
+      final dy = (endDoc.dy - startDoc.dy).abs() / pageRect.height;
+      if (dx < 0.022 && dy < 0.022) {
+        final w = _findWordRectAt(pageNumber, normStart);
+        if (w != null) {
+          finalRects = [w];
+        } else {
+          finalRects = [
+            Rect.fromCenter(center: normStart, width: 0.14, height: 0.028),
+          ];
+        }
+      } else {
+        finalRects = _computeLiveReadingOrderLines(startDoc, endDoc, pageRect);
+      }
+    }
+
+    if (finalRects.isEmpty) return;
+
+    final alreadyExists = _bookHighlights.any((h) {
+      if (h.pageNumber != pageNumber || h.rectsJson == null) return false;
+      final existing = HighlightGeometry.decodeToCanvasRects(
+        h.rectsJson!,
+        const Rect.fromLTWH(0, 0, 1, 1),
+      );
+      return HighlightGeometry.rectsSubstantiallyOverlap(existing, finalRects);
+    });
+    if (alreadyExists) return;
+
+    final s = AppStrings.of(context);
+    final extracted = _extractTextForRects(pageNumber, finalRects);
+    final label = extracted.isNotEmpty ? extracted : s.autoSnapHighlightLabel;
+    final repo = ref.read(libraryRepositoryProvider);
+    final now = DateTime.now();
+    final previous = _sessionFreehandIds.isEmpty
+        ? null
+        : _bookHighlights
+              .where((h) => h.id == _sessionFreehandIds.last)
+              .firstOrNull;
+    final canMerge =
+        previous != null &&
+        HighlightMergeHelper.shouldMerge(
+          previous: previous,
+          pageNumber: pageNumber,
+          colorHex: _freehandColorHex,
+          highlightType: 'text',
+          newNormRects: finalRects,
+          now: now,
+        );
+
+    int savedId;
+    if (canMerge) {
+      final merged = HighlightMergeHelper.merge(
+        previous: previous,
+        newNormRects: finalRects,
+        newText: label,
+      );
+      await repo.updateHighlightContent(
+        id: previous.id,
+        selectedText: merged.selectedText,
+        rectsJson: merged.rectsJson,
+      );
+      savedId = previous.id;
+    } else {
+      final encoded = HighlightEraser.encodeNormalizedRects(finalRects);
+      savedId = await repo.addHighlight(
+        bookId: widget.bookId,
+        pageNumber: pageNumber,
+        selectedText: label,
+        colorHex: _freehandColorHex,
+        highlightType: 'text',
+        rectsJson: encoded,
+        isOrganic: ref.read(settingsProvider).organicHighlightsEnabled,
+      );
+      _sessionFreehandIds.add(savedId);
+    }
+
+    if (!mounted) return;
+    appSnack(
+      context,
+      s.highlightSaved,
+      duration: const Duration(seconds: 3),
+      actionLabel: s.undo,
+      onAction: () {
+        if (canMerge) {
+          unawaited(repo.upsertHighlight(previous));
+        } else {
+          _sessionFreehandIds.remove(savedId);
+          unawaited(repo.deleteHighlight(savedId));
+        }
+      },
     );
   }
 
@@ -1032,9 +1391,144 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
   }
 
   Future<void> _undoLastFreehand() async {
+    if (_eraserMode && _eraserUndoBatches.isNotEmpty) {
+      final batch = _eraserUndoBatches.removeLast();
+      final repo = ref.read(libraryRepositoryProvider);
+      for (final h in batch) {
+        await repo.upsertHighlight(h);
+      }
+      return;
+    }
     if (_sessionFreehandIds.isEmpty) return;
     final lastId = _sessionFreehandIds.removeLast();
     await ref.read(libraryRepositoryProvider).deleteHighlight(lastId);
+  }
+
+  // ── Eraser Tool (Freehand + Word-by-Word Auto Highlights) ──────────────────
+
+  void _onEraserStart(Offset localPosition) {
+    _currentDragOriginals.clear();
+    _eraserWorkingMap.clear();
+    _eraserDeletedIds.clear();
+    setState(() => _eraserCursorLocal = localPosition);
+    _applyEraserAt(localPosition);
+  }
+
+  void _onEraserUpdate(Offset localPosition) {
+    setState(() => _eraserCursorLocal = localPosition);
+    _applyEraserAt(localPosition);
+  }
+
+  void _applyEraserAt(Offset localPosition) {
+    final box = context.findRenderObject() as RenderBox?;
+    if (box == null) return;
+    final docPoint = _pdfController.globalToDocument(
+      box.localToGlobal(localPosition),
+    );
+    if (docPoint == null) return;
+    final hit = _findPageAt(docPoint);
+    if (hit == null || hit.pageRect.width <= 0 || hit.pageRect.height <= 0) {
+      return;
+    }
+
+    // Pre-warm word cache so auto-highlight erasing snaps word-by-word
+    unawaited(_ensurePageLinesCached(hit.pageNumber));
+
+    final normCenter = Offset(
+      ((docPoint.dx - hit.pageRect.left) / hit.pageRect.width).clamp(0.0, 1.0),
+      ((docPoint.dy - hit.pageRect.top) / hit.pageRect.height).clamp(0.0, 1.0),
+    );
+    const eraserRadius = 0.022;
+    final cached = _pageLinesCache[hit.pageNumber];
+    final pageLines = cached?.lines ?? const <Rect>[];
+    final wordsPerLine = cached?.wordsPerLine ?? const <List<Rect>>[];
+
+    bool anyChanged = false;
+    for (final orig in _bookHighlights) {
+      if (orig.pageNumber != hit.pageNumber) continue;
+      if (_eraserDeletedIds.contains(orig.id)) continue;
+      final current = _eraserWorkingMap[orig.id] ?? orig;
+
+      if (current.highlightType == 'freehand' && current.strokesJson != null) {
+        final res = HighlightEraser.eraseFreehandAtPoint(
+          strokesJson: current.strokesJson!,
+          normCenter: normCenter,
+          radius: eraserRadius,
+        );
+        if (res.changed) {
+          _currentDragOriginals.putIfAbsent(orig.id, () => orig);
+          anyChanged = true;
+          if (res.strokesJson == null) {
+            _eraserDeletedIds.add(orig.id);
+            _eraserWorkingMap.remove(orig.id);
+          } else {
+            _eraserWorkingMap[orig.id] = current.copyWith(
+              strokesJson: Value(res.strokesJson),
+            );
+          }
+        }
+      } else if (current.rectsJson != null) {
+        final res = HighlightEraser.eraseAutoRectsWordByWord(
+          rectsJson: current.rectsJson!,
+          normCenter: normCenter,
+          radius: eraserRadius,
+          pageLines: pageLines,
+          wordsPerLine: wordsPerLine,
+        );
+        if (res.changed) {
+          _currentDragOriginals.putIfAbsent(orig.id, () => orig);
+          anyChanged = true;
+          if (res.rectsJson == null) {
+            _eraserDeletedIds.add(orig.id);
+            _eraserWorkingMap.remove(orig.id);
+          } else {
+            final extracted = _extractTextForRects(
+              hit.pageNumber,
+              res.remainingRects,
+            );
+            _eraserWorkingMap[orig.id] = current.copyWith(
+              rectsJson: Value(res.rectsJson),
+              selectedText: extracted.isNotEmpty
+                  ? extracted
+                  : current.selectedText,
+            );
+          }
+        }
+      }
+    }
+
+    if (anyChanged && mounted) {
+      setState(() {});
+    }
+  }
+
+  Future<void> _onEraserEnd() async {
+    final originals = _currentDragOriginals.values.toList(growable: false);
+    final deletedIds = _eraserDeletedIds.toList(growable: false);
+    final updatedList = _eraserWorkingMap.values.toList(growable: false);
+
+    _currentDragOriginals.clear();
+    _eraserDeletedIds.clear();
+    _eraserWorkingMap.clear();
+    if (mounted) {
+      setState(() => _eraserCursorLocal = null);
+    }
+
+    if (originals.isEmpty) return;
+    _eraserUndoBatches.add(originals);
+
+    final repo = ref.read(libraryRepositoryProvider);
+    for (final id in deletedIds) {
+      await repo.deleteHighlight(id);
+    }
+    for (final h in updatedList) {
+      await repo.updateHighlightGeometry(
+        id: h.id,
+        selectedText: h.selectedText,
+        rectsJson: h.rectsJson,
+        strokesJson: h.strokesJson,
+      );
+    }
   }
 
   /// Paints BOTH text highlights (gap-free merged lines + optional organic edge)
@@ -1042,9 +1536,11 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
   void _paintHighlights(Canvas canvas, Rect pageRect, PdfPage page) {
     final settings = ref.read(settingsProvider);
     final matches = _bookHighlights.where(
-      (h) => h.pageNumber == page.pageNumber,
+      (h) =>
+          h.pageNumber == page.pageNumber && !_eraserDeletedIds.contains(h.id),
     );
-    for (final h in matches) {
+    for (final rawH in matches) {
+      final h = _eraserWorkingMap[rawH.id] ?? rawH;
       final baseColor = AppColors.fromHex(h.colorHex);
       if (h.highlightType == 'freehand' && h.strokesJson != null) {
         final path = HighlightGeometry.decodeStrokePath(
@@ -1142,12 +1638,13 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
       canvas.drawCircle(Offset(endX, lastR.bottom), 3.6, handlePaint);
     }
 
-    // Live preview (freehand stroke OR crisp straight auto-snap band)
+    // Live preview (freehand stroke OR crisp straight auto-snap / quick double-tap band)
     if (_activeStrokePageNumber == page.pageNumber &&
-        _activeStrokeGlobal.length > 1) {
+        (_activeStrokeGlobal.length > 1 ||
+            (_quickHighlightActive && _livePreviewNormRects.isNotEmpty))) {
       final docRect = _activeStrokePageRect;
       if (docRect != null && docRect.width > 0 && docRect.height > 0) {
-        if (_isFreehandChecked) {
+        if (_isFreehandChecked && !_quickHighlightActive) {
           final path = Path();
           for (int i = 0; i < _activeStrokeGlobal.length; i++) {
             final pt = _activeStrokeGlobal[i];
@@ -1227,345 +1724,6 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     );
   }
 
-  void _showReadingSettingsSheet() {
-    final s = AppStrings.of(context);
-    showRaffBottomSheet<void>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setSheetState) {
-          final currentSettings = ref.read(settingsProvider);
-          final theme = Theme.of(context);
-          return SafeArea(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 22),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  AppSheetHeader(title: s.readingSettings),
-                  const SizedBox(height: 6),
-                  InsetGroupedCard(
-                    padding: const EdgeInsets.all(14),
-                    children: [
-                      Text(
-                        s.lightingMode,
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: SelectablePill(
-                              label: s.modeLight,
-                              selected:
-                                  _lightingMode == ReadingLightingMode.light,
-                              onTap: () {
-                                setState(
-                                  () =>
-                                      _lightingMode = ReadingLightingMode.light,
-                                );
-                                setSheetState(() {});
-                                ref
-                                    .read(settingsProvider.notifier)
-                                    .setDefaultLightingMode(
-                                      ReadingLightingMode.light,
-                                    );
-                              },
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: SelectablePill(
-                              label: s.modeSepia,
-                              selected:
-                                  _lightingMode == ReadingLightingMode.sepia,
-                              onTap: () {
-                                setState(
-                                  () =>
-                                      _lightingMode = ReadingLightingMode.sepia,
-                                );
-                                setSheetState(() {});
-                                ref
-                                    .read(settingsProvider.notifier)
-                                    .setDefaultLightingMode(
-                                      ReadingLightingMode.sepia,
-                                    );
-                              },
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: SelectablePill(
-                              label: s.modeDark,
-                              selected:
-                                  _lightingMode == ReadingLightingMode.dark,
-                              onTap: () {
-                                setState(
-                                  () =>
-                                      _lightingMode = ReadingLightingMode.dark,
-                                );
-                                setSheetState(() {});
-                                ref
-                                    .read(settingsProvider.notifier)
-                                    .setDefaultLightingMode(
-                                      ReadingLightingMode.dark,
-                                    );
-                              },
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 14),
-                      Text(
-                        s.scrollMode,
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: SelectablePill(
-                              label: s.scrollVertical,
-                              selected: _scrollMode == BookScrollMode.vertical,
-                              onTap: () {
-                                setState(
-                                  () => _scrollMode = BookScrollMode.vertical,
-                                );
-                                setSheetState(() {});
-                                ref
-                                    .read(libraryRepositoryProvider)
-                                    .updateBookPreferences(
-                                      bookId: widget.bookId,
-                                      scrollMode: BookScrollMode.vertical,
-                                    );
-                              },
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: SelectablePill(
-                              label: s.scrollHorizontal,
-                              selected:
-                                  _scrollMode == BookScrollMode.horizontal,
-                              onTap: () {
-                                setState(
-                                  () => _scrollMode = BookScrollMode.horizontal,
-                                );
-                                setSheetState(() {});
-                                ref
-                                    .read(libraryRepositoryProvider)
-                                    .updateBookPreferences(
-                                      bookId: widget.bookId,
-                                      scrollMode: BookScrollMode.horizontal,
-                                    );
-                              },
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: SelectablePill(
-                              label: s.scrollFacing,
-                              selected: _scrollMode == BookScrollMode.facing,
-                              onTap: () {
-                                setState(
-                                  () => _scrollMode = BookScrollMode.facing,
-                                );
-                                setSheetState(() {});
-                                ref
-                                    .read(libraryRepositoryProvider)
-                                    .updateBookPreferences(
-                                      bookId: widget.bookId,
-                                      scrollMode: BookScrollMode.facing,
-                                    );
-                              },
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 14),
-                      Text(
-                        s.readingDirection,
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: SelectablePill(
-                              label: s.directionRtl,
-                              selected:
-                                  _readingDirection == BookReadingDirection.rtl,
-                              onTap: () {
-                                setState(
-                                  () => _readingDirection =
-                                      BookReadingDirection.rtl,
-                                );
-                                setSheetState(() {});
-                                ref
-                                    .read(libraryRepositoryProvider)
-                                    .updateBookPreferences(
-                                      bookId: widget.bookId,
-                                      readingDirection:
-                                          BookReadingDirection.rtl,
-                                    );
-                              },
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: SelectablePill(
-                              label: s.directionLtr,
-                              selected:
-                                  _readingDirection == BookReadingDirection.ltr,
-                              onTap: () {
-                                setState(
-                                  () => _readingDirection =
-                                      BookReadingDirection.ltr,
-                                );
-                                setSheetState(() {});
-                                ref
-                                    .read(libraryRepositoryProvider)
-                                    .updateBookPreferences(
-                                      bookId: widget.bookId,
-                                      readingDirection:
-                                          BookReadingDirection.ltr,
-                                    );
-                              },
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  InsetGroupedCard(
-                    addDividers: true,
-                    dividerIndent: 58,
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(14, 12, 14, 4),
-                        child: Column(
-                          children: [
-                            Row(
-                              children: [
-                                SquircleIconBadge(
-                                  icon: Icons.crop_rounded,
-                                  color: theme.colorScheme.primary,
-                                  size: 30,
-                                  iconSize: 16,
-                                ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: Text(
-                                    s.marginCrop,
-                                    style: theme.textTheme.titleSmall?.copyWith(
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                ),
-                                Text(
-                                  _marginCropPercent <= 0.005
-                                      ? s.marginCropOff
-                                      : '${(_marginCropPercent * 100).round()}%',
-                                  style: theme.textTheme.labelMedium?.copyWith(
-                                    color: theme.colorScheme.primary,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            Slider(
-                              min: 0.0,
-                              max: 0.28,
-                              divisions: 14,
-                              value: _marginCropPercent,
-                              onChanged: (v) {
-                                setState(() => _marginCropPercent = v);
-                                setSheetState(() {});
-                              },
-                              onChangeEnd: (v) {
-                                ref
-                                    .read(libraryRepositoryProvider)
-                                    .updateMarginCrop(widget.bookId, v);
-                              },
-                            ),
-                          ],
-                        ),
-                      ),
-                      InsetGroupedTile(
-                        leading: SquircleIconBadge(
-                          icon: Icons.gesture_rounded,
-                          color: AppColors.warmWood,
-                        ),
-                        title: Text(s.organicHighlights),
-                        subtitle: Text(s.organicHighlightsDesc),
-                        trailing: Switch.adaptive(
-                          value: currentSettings.organicHighlightsEnabled,
-                          onChanged: (v) async {
-                            await ref
-                                .read(settingsProvider.notifier)
-                                .setOrganicHighlightsEnabled(v);
-                            setSheetState(() {});
-                            if (mounted) setState(() {});
-                          },
-                        ),
-                      ),
-                      InsetGroupedTile(
-                        leading: SquircleIconBadge(
-                          icon: Icons.linear_scale_rounded,
-                          color: theme.colorScheme.secondary,
-                        ),
-                        title: Text(s.showTopProgressStrip),
-                        trailing: Switch.adaptive(
-                          value: currentSettings.showTopProgressStrip,
-                          onChanged: (v) async {
-                            await ref
-                                .read(settingsProvider.notifier)
-                                .setShowTopProgressStrip(v);
-                            setSheetState(() {});
-                            if (mounted) setState(() {});
-                          },
-                        ),
-                      ),
-                      InsetGroupedTile(
-                        leading: const SquircleIconBadge(
-                          icon: Icons.wb_sunny_outlined,
-                          color: Color(0xFFC48A5C),
-                        ),
-                        title: Text(s.keepScreenAwake),
-                        trailing: Switch.adaptive(
-                          value: _keepAwake,
-                          onChanged: (v) async {
-                            setState(() => _keepAwake = v);
-                            setSheetState(() {});
-                            await ref
-                                .read(settingsProvider.notifier)
-                                .setKeepScreenAwake(v);
-                            if (v) {
-                              WakelockPlus.enable().catchError((_) {});
-                            } else {
-                              WakelockPlus.disable().catchError((_) {});
-                            }
-                          },
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          );
-        },
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final s = AppStrings.of(context);
@@ -1638,51 +1796,125 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
             ? (1.0 / (1.0 - _marginCropPercent))
             : 1.0;
 
-        final pdfWidget = PdfViewer.file(
-          book.filePath,
-          key: ValueKey(book.filePath),
-          controller: _pdfController,
-          initialPageNumber: _initialPage,
-          params: PdfViewerParams(
-            backgroundColor: _readerBackdropColor(),
-            pageImageColorFilter: _pageColorFilter(),
-            layoutStrategy: _layoutStrategy(),
-            // Disable pdfrx's ugly fragmented raw text selection in favor of
-            // our unified watermark-safe temporary selection engine!
-            textSelectionParams: const PdfTextSelectionParams(enabled: false),
-            pagePaintCallbacks: [
-              _textSearcher.pageTextMatchPaintCallback,
-              _paintHighlights,
-            ],
-            onPageChanged: (pageNumber) {
-              if (pageNumber == null) return;
-              if (pageNumber != _currentPage) {
-                setState(() {
-                  _currentPage = pageNumber;
-                  if (pageNumber > _maxReachedPage) {
-                    _maxReachedPage = pageNumber;
+        final usePdfPaperTurn =
+            _scrollMode == BookScrollMode.horizontal &&
+            settings.paperPageTurnEnabled;
+        if (usePdfPaperTurn && _paperPageController == null) {
+          _paperPageController = PageController(
+            initialPage: (_currentPage - 1).clamp(0, 999999),
+          );
+        }
+
+        final pdfWidget = usePdfPaperTurn
+            ? PdfDocumentViewBuilder.file(
+                book.filePath,
+                builder: (context, document) {
+                  if (document == null) {
+                    return ColoredBox(
+                      color: _readerBackdropColor(),
+                      child: const Center(child: CircularProgressIndicator()),
+                    );
                   }
-                });
-                if (_freehandMode && !_isFreehandChecked) {
-                  unawaited(_ensurePageLinesCached(pageNumber));
-                }
-              }
-              _scheduleProgressSave(pageNumber, _totalPages);
-            },
-            onViewerReady: (document, controller) async {
-              if (mounted) {
-                setState(() => _totalPages = document.pages.length);
-              }
-              try {
-                final outline = await document.loadOutline();
-                if (mounted) {
-                  setState(() => _outline = outline);
-                }
-              } catch (_) {}
-              _scheduleProgressSave(_currentPage, document.pages.length);
-            },
-          ),
-        );
+                  final total = document.pages.length;
+                  if (_totalPages != total) {
+                    WidgetsBinding.instance.addPostFrameCallback((_) {
+                      if (mounted) setState(() => _totalPages = total);
+                    });
+                  }
+                  final controller = _paperPageController!;
+                  final isRtl = _readingDirection == BookReadingDirection.rtl;
+                  final cf = _pageColorFilter();
+                  return PageView.builder(
+                    controller: controller,
+                    reverse: isRtl,
+                    itemCount: total,
+                    onPageChanged: (idx) {
+                      final pageNum = idx + 1;
+                      _sessionVisitedPages.add(pageNum);
+                      unawaited(HapticFeedback.selectionClick());
+                      setState(() {
+                        _currentPage = pageNum;
+                        if (pageNum > _maxReachedPage) {
+                          _maxReachedPage = pageNum;
+                        }
+                      });
+                      _scheduleProgressSave(pageNum, total);
+                    },
+                    itemBuilder: (ctx, idx) {
+                      Widget pageView = PdfPageView(
+                        document: document,
+                        pageNumber: idx + 1,
+                        alignment: Alignment.center,
+                      );
+                      if (cf != null) {
+                        pageView = ColorFiltered(
+                          colorFilter: cf,
+                          child: pageView,
+                        );
+                      }
+                      return PaperPageTurnItem(
+                        controller: controller,
+                        index: idx,
+                        isRtl: isRtl,
+                        enabled: true,
+                        child: ColoredBox(
+                          color: _readerBackdropColor(),
+                          child: Center(child: pageView),
+                        ),
+                      );
+                    },
+                  );
+                },
+              )
+            : PdfViewer.file(
+                book.filePath,
+                key: ValueKey(book.filePath),
+                controller: _pdfController,
+                initialPageNumber: _initialPage,
+                params: PdfViewerParams(
+                  backgroundColor: _readerBackdropColor(),
+                  pageImageColorFilter: _pageColorFilter(),
+                  layoutStrategy: _layoutStrategy(),
+                  panEnabled: !_quickHighlightActive,
+                  scaleEnabled: !_quickHighlightActive,
+                  // Disable pdfrx's ugly fragmented raw text selection in favor of
+                  // our unified watermark-safe temporary selection engine!
+                  textSelectionParams: const PdfTextSelectionParams(
+                    enabled: false,
+                  ),
+                  pagePaintCallbacks: [
+                    _textSearcher.pageTextMatchPaintCallback,
+                    _paintHighlights,
+                  ],
+                  onPageChanged: (pageNumber) {
+                    if (pageNumber == null) return;
+                    if (pageNumber != _currentPage) {
+                      setState(() {
+                        _currentPage = pageNumber;
+                        if (pageNumber > _maxReachedPage) {
+                          _maxReachedPage = pageNumber;
+                        }
+                      });
+                      if (_freehandMode && !_isFreehandChecked) {
+                        unawaited(_ensurePageLinesCached(pageNumber));
+                      }
+                    }
+                    _scheduleProgressSave(pageNumber, _totalPages);
+                  },
+                  onViewerReady: (document, controller) async {
+                    if (mounted) {
+                      setState(() => _totalPages = document.pages.length);
+                    }
+                    try {
+                      final outline = await document.loadOutline();
+                      if (mounted) {
+                        setState(() => _outline = outline);
+                      }
+                    } catch (_) {}
+                    _scheduleProgressSave(_currentPage, document.pages.length);
+                  },
+                ),
+              );
 
         return PopScope(
           canPop: _allowPop,
@@ -1716,26 +1948,117 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                           child: Listener(
                             behavior: HitTestBehavior.translucent,
                             onPointerDown: (e) {
+                              if (!_freehandMode &&
+                                  _doubleTapTracker.isDoubleTapDown(
+                                    e.position,
+                                    DateTime.now(),
+                                  )) {
+                                _singleTapTimer?.cancel();
+                                _pointerDownPos = null;
+                                _pointerDownTime = null;
+                                _startQuickHighlight(e.position);
+                                return;
+                              }
                               _pointerDownPos = e.position;
                               _pointerDownTime = DateTime.now();
                             },
+                            onPointerMove: (e) {
+                              if (_quickHighlightActive) {
+                                _updateQuickHighlight(e.position);
+                              }
+                            },
+                            onPointerCancel: (_) {
+                              if (_quickHighlightActive) {
+                                setState(() {
+                                  _quickHighlightActive = false;
+                                  _activeStrokeGlobal.clear();
+                                  _activeStrokePageNumber = null;
+                                  _activeStrokePageRect = null;
+                                  _livePreviewNormRects = const [];
+                                });
+                              }
+                            },
                             onPointerUp: (e) {
+                              if (_quickHighlightActive) {
+                                unawaited(_endQuickHighlight());
+                                return;
+                              }
                               final down = _pointerDownPos;
                               final t = _pointerDownTime;
                               _pointerDownPos = null;
                               _pointerDownTime = null;
                               if (down == null || t == null) return;
                               if (_freehandMode) return;
+                              final now = DateTime.now();
                               final dist = (e.position - down).distance;
-                              final elapsed = DateTime.now()
-                                  .difference(t)
-                                  .inMilliseconds;
+                              final elapsed = now.difference(t).inMilliseconds;
                               if (dist < 10 && elapsed < 260) {
-                                if (_tempSelNormRects.isNotEmpty) {
-                                  _clearTempSelection();
-                                } else {
-                                  _setBarsVisible(!_barsVisible);
-                                }
+                                _doubleTapTracker.recordFirstTap(
+                                  e.position,
+                                  now,
+                                );
+                                _singleTapTimer?.cancel();
+                                final tapPos = e.position;
+                                _singleTapTimer = Timer(
+                                  const Duration(milliseconds: 240),
+                                  () {
+                                    if (!mounted || _quickHighlightActive) {
+                                      return;
+                                    }
+                                    if (_tempSelNormRects.isNotEmpty) {
+                                      _clearTempSelection();
+                                    } else {
+                                      // Normal reading mode: check direct tap on highlight first
+                                      final docPoint = _pdfController.isReady
+                                          ? _pdfController.globalToDocument(
+                                              tapPos,
+                                            )
+                                          : null;
+                                      final hitPage = docPoint != null
+                                          ? _findPageAt(docPoint)
+                                          : null;
+                                      if (hitPage != null &&
+                                          hitPage.pageRect.width > 0 &&
+                                          hitPage.pageRect.height > 0) {
+                                        final normPt = Offset(
+                                          ((docPoint!.dx -
+                                                      hitPage.pageRect.left) /
+                                                  hitPage.pageRect.width)
+                                              .clamp(0.0, 1.0),
+                                          ((docPoint.dy -
+                                                      hitPage.pageRect.top) /
+                                                  hitPage.pageRect.height)
+                                              .clamp(0.0, 1.0),
+                                        );
+                                        final pageHighlights = _bookHighlights
+                                            .where(
+                                              (h) =>
+                                                  h.pageNumber ==
+                                                  hitPage.pageNumber,
+                                            )
+                                            .toList(growable: false);
+                                        final hitHl =
+                                            HighlightEraser.findHitHighlight(
+                                              normPoint: normPt,
+                                              pageHighlights: pageHighlights,
+                                            );
+                                        if (hitHl != null) {
+                                          unawaited(
+                                            showHighlightActionPopover(
+                                              context: context,
+                                              ref: ref,
+                                              highlight: hitHl,
+                                              tapGlobalPos: tapPos,
+                                              book: book,
+                                            ),
+                                          );
+                                          return;
+                                        }
+                                      }
+                                      _setBarsVisible(!_barsVisible);
+                                    }
+                                  },
+                                );
                               }
                             },
                             child: GestureDetector(
@@ -1789,12 +2112,43 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                               );
                               return GestureDetector(
                                 behavior: HitTestBehavior.opaque,
-                                onPanStart: (d) =>
-                                    _onFreehandStart(d.localPosition, size),
-                                onPanUpdate: (d) =>
-                                    _onFreehandUpdate(d.localPosition),
-                                onPanEnd: (_) => _onFreehandEnd(),
-                                child: const SizedBox.expand(),
+                                onPanStart: (d) => _eraserMode
+                                    ? _onEraserStart(d.localPosition)
+                                    : _onFreehandStart(d.localPosition, size),
+                                onPanUpdate: (d) => _eraserMode
+                                    ? _onEraserUpdate(d.localPosition)
+                                    : _onFreehandUpdate(d.localPosition),
+                                onPanEnd: (_) => _eraserMode
+                                    ? _onEraserEnd()
+                                    : _onFreehandEnd(),
+                                child: _eraserMode && _eraserCursorLocal != null
+                                    ? Stack(
+                                        children: [
+                                          Positioned(
+                                            left: _eraserCursorLocal!.dx - 18,
+                                            top: _eraserCursorLocal!.dy - 18,
+                                            child: IgnorePointer(
+                                              child: Container(
+                                                width: 36,
+                                                height: 36,
+                                                decoration: BoxDecoration(
+                                                  shape: BoxShape.circle,
+                                                  color: Colors.redAccent
+                                                      .withValues(alpha: 0.14),
+                                                  border: Border.all(
+                                                    color: Colors.redAccent
+                                                        .withValues(
+                                                          alpha: 0.65,
+                                                        ),
+                                                    width: 1.5,
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      )
+                                    : const SizedBox.expand(),
                               );
                             },
                           ),
@@ -1860,7 +2214,43 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                         ),
                       ),
 
-                    // Floating Unified Pen Tool Strip (Auto-Snap default + Scroll Toggle + Freehand Checkbox + Color Wheel)
+                    // Subtle sleep timer countdown pill below circular progress ring
+                    if (_sleepRemaining != null && !_barsVisible)
+                      Positioned(
+                        top: 52,
+                        left: 10,
+                        child: IgnorePointer(
+                          child: SafeArea(
+                            bottom: false,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 7,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: chromeBg.withValues(alpha: 0.80),
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                  color: chromeFg.withValues(alpha: 0.10),
+                                ),
+                              ),
+                              child: Text(
+                                ReaderColorFilter.formatCountdown(
+                                  _sleepRemaining!,
+                                ),
+                                style: TextStyle(
+                                  fontFamily: AppTheme.fontFamily,
+                                  fontSize: 9.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: theme.colorScheme.primary,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+
+                    // Floating Unified Pen Tool Strip (Auto-Snap default + Scroll Toggle + Freehand Checkbox + Eraser + Color Wheel)
                     if (_freehandMode)
                       PositionedDirectional(
                         bottom: _barsVisible ? 92 : 16,
@@ -1969,19 +2359,60 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                                           ),
                                         ),
                                         IconButton(
+                                          tooltip: s.eraser,
+                                          visualDensity: VisualDensity.compact,
+                                          style: _eraserMode
+                                              ? IconButton.styleFrom(
+                                                  backgroundColor: theme
+                                                      .colorScheme
+                                                      .errorContainer,
+                                                  foregroundColor:
+                                                      theme.colorScheme.error,
+                                                )
+                                              : null,
+                                          icon: const Icon(
+                                            Icons.auto_fix_normal_rounded,
+                                            size: 19,
+                                          ),
+                                          onPressed: () {
+                                            setState(() {
+                                              _eraserMode = !_eraserMode;
+                                              _penScrollPaused = false;
+                                              _eraserCursorLocal = null;
+                                            });
+                                            if (_eraserMode) {
+                                              appSnack(
+                                                context,
+                                                s.eraserHint,
+                                                duration: const Duration(
+                                                  seconds: 2,
+                                                ),
+                                              );
+                                            }
+                                          },
+                                        ),
+                                        IconButton(
                                           tooltip: s.undo,
                                           visualDensity: VisualDensity.compact,
                                           icon: Icon(
                                             Icons.undo_rounded,
                                             color:
-                                                _sessionFreehandIds.isNotEmpty
+                                                (_eraserMode
+                                                    ? _eraserUndoBatches
+                                                          .isNotEmpty
+                                                    : _sessionFreehandIds
+                                                          .isNotEmpty)
                                                 ? chromeFg
                                                 : chromeFg.withValues(
                                                     alpha: 0.3,
                                                   ),
                                           ),
                                           onPressed:
-                                              _sessionFreehandIds.isNotEmpty
+                                              (_eraserMode
+                                                  ? _eraserUndoBatches
+                                                        .isNotEmpty
+                                                  : _sessionFreehandIds
+                                                        .isNotEmpty)
                                               ? _undoLastFreehand
                                               : null,
                                         ),
@@ -1996,6 +2427,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                                           onPressed: () => setState(() {
                                             _freehandMode = false;
                                             _penScrollPaused = false;
+                                            _eraserMode = false;
+                                            _eraserCursorLocal = null;
                                           }),
                                           child: Text(s.done),
                                         ),
@@ -2550,9 +2983,21 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                                         : null,
                                     onChangeEnd: _totalPages > 1
                                         ? (val) {
-                                            _pdfController.goToPage(
-                                              pageNumber: val.round(),
-                                            );
+                                            final page = val.round();
+                                            if (_paperPageController != null &&
+                                                _paperPageController!
+                                                    .hasClients &&
+                                                settings.paperPageTurnEnabled &&
+                                                _scrollMode ==
+                                                    BookScrollMode.horizontal) {
+                                              _paperPageController!.jumpToPage(
+                                                page - 1,
+                                              );
+                                            } else {
+                                              _pdfController.goToPage(
+                                                pageNumber: page,
+                                              );
+                                            }
                                           }
                                         : null,
                                   ),

@@ -14,6 +14,9 @@ import 'package:raff/data/repositories/library_repository.dart';
 import 'package:raff/data/repositories/settings_repository.dart';
 import 'package:raff/features/library/services/android_storage_permission.dart';
 import 'package:raff/features/library/services/cover_generator_service.dart';
+import 'package:raff/features/reader/reflow/models/reflow_document.dart'
+    as reflow;
+import 'package:raff/features/reader/reflow/parsers/book_format_registry.dart';
 
 class ImportBatchResult {
   const ImportBatchResult({
@@ -70,9 +73,11 @@ class PdfImportService {
     void Function(ImportProgress progress)? onProgress,
     VoidCallback? onImportStarted,
   }) async {
+    final enabledFormats = settingsRef.read(settingsProvider).enabledFormats;
+    final allowedExts = BookFormatRegistry.allowedExtensionsFor(enabledFormats);
     final files = await FilePicker.pickFiles(
       type: FileType.custom,
-      allowedExtensions: const ['pdf'],
+      allowedExtensions: allowedExts,
     );
     if (files.isEmpty) {
       return const ImportBatchResult(added: 0, skippedByFilter: 0);
@@ -81,7 +86,7 @@ class PdfImportService {
     final paths = files
         .map((f) => f.path)
         .whereType<String>()
-        .where((path) => path.toLowerCase().endsWith('.pdf'))
+        .where((path) => BookFormatRegistry.isPathAllowed(path, enabledFormats))
         .toList();
     if (paths.isEmpty) {
       return const ImportBatchResult(added: 0, skippedByFilter: 0);
@@ -146,12 +151,14 @@ class PdfImportService {
     }
     try {
       await src.rename(destPath);
+      await repository.updateBookFilePath(book.id, destPath);
     } on FileSystemException {
-      // Fallback across different mount points/filesystems
+      // Fallback across different mount points/filesystems:
+      // copy -> update DB -> delete source so a crash never orphans the row!
       await src.copy(destPath);
+      await repository.updateBookFilePath(book.id, destPath);
       await src.delete();
     }
-    await repository.updateBookFilePath(book.id, destPath);
     return destPath;
   }
 
@@ -258,12 +265,14 @@ class PdfImportService {
   }) async {
     if (currentDepth > maxDepth || _cancelRequested) return;
     if (currentDepth > 0 && isExcludedScanDir(dir.path)) return;
+    final enabledFormats = settingsRef.read(settingsProvider).enabledFormats;
     try {
       await for (final entity in dir.list(followLinks: false)) {
         if (_cancelRequested) return;
         final name = p.basename(entity.path);
         if (name.startsWith('.')) continue;
-        if (entity is File && name.toLowerCase().endsWith('.pdf')) {
+        if (entity is File &&
+            BookFormatRegistry.isPathAllowed(entity.path, enabledFormats)) {
           output.add(entity.path);
         } else if (entity is Directory && !isExcludedScanDir(entity.path)) {
           await _collectPdfs(
@@ -381,30 +390,64 @@ class PdfImportService {
             continue;
           }
 
+          final detectedFormat =
+              reflow.BookFormat.fromFilePath(sourceFile.path) ??
+              reflow.BookFormat.pdf;
           var pageCount = 0;
-          if (needsPageCheck) {
-            try {
-              final doc = await PdfDocument.openFile(sourceFile.path);
+          String? metaTitle;
+          String? metaAuthor;
+          String? savedCoverPath;
+          String directionKey = settings.defaultReadingDirection.name;
+
+          if (detectedFormat == reflow.BookFormat.pdf) {
+            if (needsPageCheck) {
               try {
-                pageCount = doc.pages.length;
-              } finally {
-                await doc.dispose();
+                final doc = await PdfDocument.openFile(sourceFile.path);
+                try {
+                  pageCount = doc.pages.length;
+                } finally {
+                  await doc.dispose();
+                }
+              } catch (e) {
+                debugPrint('PdfImportService page count error ($rawPath): $e');
+              }
+              if (pageCount > 0 && pageCount < minPages) {
+                skippedCount++;
+                onProgress?.call(
+                  ImportProgress(
+                    current: i + 1,
+                    total: total,
+                    added: addedCount,
+                    skipped: skippedCount,
+                  ),
+                );
+                continue;
+              }
+            }
+          } else {
+            try {
+              final meta = await BookFormatRegistry.extractMetadataFromFile(
+                sourceFile.path,
+                detectedFormat,
+              );
+              metaTitle = meta.title;
+              metaAuthor = meta.author;
+              pageCount = meta.pageCount;
+              directionKey = meta.isRtl ? 'rtl' : 'ltr';
+              if (meta.coverBytes != null && meta.coverBytes!.isNotEmpty) {
+                final support = await getApplicationSupportDirectory();
+                final coversDir = Directory(p.join(support.path, 'covers'));
+                if (!coversDir.existsSync()) {
+                  await coversDir.create(recursive: true);
+                }
+                final coverFile = File(p.join(coversDir.path, '$hash.img'));
+                await coverFile.writeAsBytes(meta.coverBytes!);
+                savedCoverPath = coverFile.path;
               }
             } catch (e) {
-              debugPrint('PdfImportService page count error ($rawPath): $e');
-            }
-
-            if (pageCount > 0 && pageCount < minPages) {
-              skippedCount++;
-              onProgress?.call(
-                ImportProgress(
-                  current: i + 1,
-                  total: total,
-                  added: addedCount,
-                  skipped: skippedCount,
-                ),
+              debugPrint(
+                'PdfImportService metadata error ($rawPath, $detectedFormat): $e',
               );
-              continue;
             }
           }
 
@@ -413,7 +456,11 @@ class PdfImportService {
 
           if (shouldCopy) {
             final booksDir = await _appBooksDirectory();
-            final target = File(p.join(booksDir.path, '$hash.pdf'));
+            final ext = sourceFile.path.toLowerCase().endsWith('.fb2.zip')
+                ? '.fb2.zip'
+                : p.extension(sourceFile.path).toLowerCase();
+            final safeExt = ext.isEmpty ? '.${detectedFormat.key}' : ext;
+            final target = File(p.join(booksDir.path, '$hash$safeExt'));
             if (!await target.exists() || await target.length() == 0) {
               final tmp = File('${target.path}.tmp');
               await sourceFile.copy(tmp.path);
@@ -424,8 +471,12 @@ class PdfImportService {
             copied = true;
           }
 
-          var title = FileUtils.cleanBookTitleFromPath(sourceFile.path).trim();
-          if (title.isEmpty) title = 'PDF Book';
+          var title =
+              (metaTitle?.trim().isNotEmpty == true
+                      ? metaTitle!
+                      : FileUtils.cleanBookTitleFromPath(sourceFile.path))
+                  .trim();
+          if (title.isEmpty) title = detectedFormat.label;
           // Enforce Drift's withLength(min: 1, max: 240) constraint cleanly
           if (title.length > 240) {
             title = title.substring(0, 240).trim();
@@ -434,13 +485,15 @@ class PdfImportService {
           final bookId = await repository.insertBook(
             BooksCompanion.insert(
               title: title,
-              format: Value(BookFormat.fromPath(finalPath).name),
+              author: Value(metaAuthor),
+              format: Value(detectedFormat.key),
               filePath: finalPath,
               isCopiedLocally: Value(copied),
               fileSizeBytes: Value(size),
               contentHash: hash,
+              coverPath: Value(savedCoverPath),
               pageCount: Value(pageCount),
-              readingDirection: Value(settings.defaultReadingDirection.name),
+              readingDirection: Value(directionKey),
               scrollMode: Value(settings.defaultScrollMode.name),
               shelfId: Value(shelfId),
             ),
@@ -450,11 +503,13 @@ class PdfImportService {
           existingPaths.add(rawPath);
           existingHashes.add(hash);
 
-          coverGenerator.enqueue(
-            bookId: bookId,
-            filePath: finalPath,
-            contentHash: hash,
-          );
+          if (detectedFormat == reflow.BookFormat.pdf) {
+            coverGenerator.enqueue(
+              bookId: bookId,
+              filePath: finalPath,
+              contentHash: hash,
+            );
+          }
           addedCount++;
         } catch (e) {
           failedCount++;

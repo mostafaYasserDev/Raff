@@ -8,6 +8,7 @@ import 'package:raff/core/widgets/adaptive_shell.dart';
 import 'package:raff/core/widgets/raff_ui.dart';
 import 'package:raff/data/repositories/settings_repository.dart';
 import 'package:raff/features/settings/presentation/settings_subpages.dart';
+import 'package:raff/features/stats/presentation/reading_stats_page.dart';
 
 /// Clean Al-Ribat / Apple iOS Settings Hub:
 /// - Top card: Local encrypted `.raff` backup hub + Support Raff
@@ -180,6 +181,16 @@ class SettingsScreen extends ConsumerWidget {
                 subtitle: s.catStorageDesc,
                 onTap: () =>
                     _open(context, const StorageAndFiltersSettingsPage()),
+              ),
+              const Divider(height: 1, indent: 64),
+              _CategoryRow(
+                icon: Icons.bar_chart_rounded,
+                iconColor: const Color(0xFFC96F3B),
+                title: s.isArabic ? 'إحصائيات القراءة' : 'Reading Stats',
+                subtitle: s.isArabic
+                    ? 'وقت القراءة، الصفحات، السلسلة، والهدف السنوي'
+                    : 'Daily time, pages, streak & yearly goal',
+                onTap: () => _open(context, const ReadingStatsPage()),
               ),
               const Divider(height: 1, indent: 64),
               _CategoryRow(

@@ -24,7 +24,7 @@ import 'package:raff/features/library/presentation/widgets/import_menu.dart';
 import 'package:raff/features/library/presentation/widgets/reading_now_carousel.dart';
 import 'package:raff/features/library/presentation/widgets/spine_shelf_view.dart';
 import 'package:raff/features/library/services/pdf_import_service.dart';
-import 'package:raff/features/reader/presentation/reader_screen.dart';
+import 'package:raff/features/reader/presentation/book_reader_router.dart';
 
 class LibraryScreen extends ConsumerStatefulWidget {
   const LibraryScreen({super.key});
@@ -79,8 +79,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
   }
 
   Future<void> _openBook(Book book) async {
-    await Navigator.of(context)
-        .push(MaterialPageRoute(builder: (_) => ReaderScreen(bookId: book.id)));
+    await openBookReader(context, book);
   }
 
   Future<void> _handleRefresh() async {

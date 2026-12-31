@@ -5,11 +5,13 @@ import 'package:raff/core/theme/app_theme.dart';
 import 'package:raff/core/theme/reading_mode.dart';
 import 'package:raff/core/widgets/adaptive_shell.dart';
 import 'package:raff/data/repositories/settings_repository.dart';
+import 'package:raff/l10n/app_localizations.dart';
 import 'package:raff/features/bookmarks/presentation/bookmarks_screen.dart';
 import 'package:raff/features/library/controllers/library_controller.dart';
 import 'package:raff/features/library/presentation/library_screen.dart';
 import 'package:raff/features/library/presentation/widgets/import_menu.dart';
 import 'package:raff/features/settings/presentation/settings_screen.dart';
+import 'package:raff/features/sync/controllers/auto_sync_controller.dart';
 
 class RaffApp extends ConsumerWidget {
   const RaffApp({super.key});
@@ -17,13 +19,16 @@ class RaffApp extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final settings = ref.watch(settingsProvider);
+    // Keep silent debounced Cloudflare auto-sync active while app is open.
+    ref.watch(autoSyncControllerProvider);
 
     return MaterialApp(
       title: 'رفّ — Raff',
       debugShowCheckedModeBanner: false,
       locale: Locale(settings.localeCode),
-      supportedLocales: const [Locale('ar'), Locale('en')],
+      supportedLocales: AppLocalizations.supportedLocales,
       localizationsDelegates: const [
+        AppLocalizations.delegate,
         GlobalMaterialLocalizations.delegate,
         GlobalWidgetsLocalizations.delegate,
         GlobalCupertinoLocalizations.delegate,
